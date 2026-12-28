@@ -15,7 +15,7 @@ if the Mac is on an older one, update it first or get an older Xcode from Apple'
 
 1. Get the code and open it. Paste this in Terminal:
    ```
-   git clone https://github.com/james4388/clara.git && open clara/ios/Clara.xcodeproj
+   git clone https://github.com/james4388/fallboard.git clara && open clara/ios/Clara.xcodeproj
    ```
    If it asks for a password, use **Code > Download ZIP** on the repository's page instead, then open
    `ios/Clara.xcodeproj`.

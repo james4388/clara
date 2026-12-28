@@ -45,12 +45,15 @@ final class MidiPort {
 
     func send(_ bytes: [UInt8]) {
         guard bytes.count >= 2 else { return }
-        let word = UInt32(0x20) << 24 | UInt32(bytes[0]) << 16 | UInt32(bytes[1]) << 8 | UInt32(bytes.count > 2 ? bytes[2] : 0)
+        // Built in steps: one long expression can defeat the compiler's type checker.
+        var word: UInt32 = 0x2000_0000
+        word |= UInt32(bytes[0]) << 16
+        word |= UInt32(bytes[1]) << 8
+        if bytes.count > 2 { word |= UInt32(bytes[2]) }
         var list = MIDIEventList()
         withUnsafeMutablePointer(to: &list) { events in
             let packet = MIDIEventListInit(events, ._1_0)
-            var one = word
-            _ = MIDIEventListAdd(events, MemoryLayout<MIDIEventList>.size, packet, 0, 1, &one)
+            _ = MIDIEventListAdd(events, MemoryLayout<MIDIEventList>.size, packet, 0, 1, &word)
             for i in 0..<MIDIGetNumberOfDestinations() { MIDISendEventList(output, MIDIGetDestination(i), events) }
         }
     }
@@ -82,7 +85,7 @@ final class MidiPort {
 
     private func text(_ object: MIDIObjectRef, _ key: CFString) -> String? {
         var value: Unmanaged<CFString>?
-        guard MIDIObjectGetStringProperty(object, key, &value) == noErr else { return nil }
-        return value?.takeRetainedValue() as String?
+        guard MIDIObjectGetStringProperty(object, key, &value) == noErr, let value else { return nil }
+        return value.takeRetainedValue() as String
     }
 }

@@ -43,9 +43,11 @@ final class VoiceMixer {
             var v = Voice()
             v.sample = s
             v.pitch = pitch
-            v.step = pow(2, Double(pitch - s.pitch) / 12) * s.rate / rate
+            let shift: Double = pow(2.0, Double(pitch - s.pitch) / 12)
+            v.step = shift * s.rate / rate
             v.gain = pow(max(0.05, velocity), 1.5) * 1.1
-            v.tone = min(1, 0.12 + 0.88 * velocity * velocity + Float(pitch) / 400)
+            let bright: Float = 0.88 * velocity * velocity, high: Float = Float(pitch) / 400
+            v.tone = min(1, 0.12 + bright + high)
             v.delay = Int(waitMs / 1000 * rate)
             v.left = durationMs > 0 ? v.delay + Int(durationMs / 1000 * rate) : Int.max
             place(v)
