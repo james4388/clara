@@ -3,6 +3,14 @@
 A piano practice app for iPad and Android. Notes fall onto a keyboard or show as sheet music, the music can wait for you or
 follow your own speed, and the app hears your piano over Bluetooth, by cable or through the microphone. A photo of printed music becomes a song to practise.
 
+![Falling notes over a keyboard, with note names on the notes and finger numbers on the keys](docs/pictures/falling-notes.jpg)
+
+| Notes and sheet music together | Perform: the music follows you |
+|---|---|
+| ![Sheet music above falling notes](docs/pictures/notes-and-sheet.jpg) | ![Results after a piece, with the player's speed bar by bar](docs/pictures/perform.jpg) |
+
+<img src="docs/pictures/phone.jpg" width="280" alt="Clara on a phone">
+
 - **Try it now:** `npm install && npm run build && npm run serve`, then open the address it prints.
 - **Put it on an iPad, phone or tablet:** [docs/install.md](docs/install.md)
 - **Build something else on the engine:** [engine/README.md](engine/README.md)
