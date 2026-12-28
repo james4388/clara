@@ -76,7 +76,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
           const w = Math.max(0, e.at - performance.now());
           setTimeout(() => midi.send([0x90, e.note.pitch, e.note.vel]), w); setTimeout(() => midi.send([0x80, e.note.pitch, 0]), w + e.durMs);
         } else sound.play(e.note.pitch, e.note.vel, e.at, e.durMs);
-        setTimeout(() => { fall.sounding.set(e.note.pitch, { hand: e.note.hand, until: performance.now() + Math.max(90, e.durMs - 25) }); }, Math.max(0, e.at - performance.now()));
+        setTimeout(() => { if (session.playing) fall.sounding.set(e.note.pitch, { hand: e.note.hand, until: performance.now() + Math.max(90, e.durMs - 25) }); }, Math.max(0, e.at - performance.now()));
         hearing.own(e.note.pitch, Math.max(0, e.at - performance.now()) + 320);
         break;
       case 'click': sound.click(e.at, e.accent); break;

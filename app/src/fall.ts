@@ -63,7 +63,7 @@ export class FallView {
       this.caps.set(key, c);
     }
     const W = c.width, R = r * d;
-    const half = Math.floor((h * d) / 2) / d, a = bottomOnly ? 0 : Math.min(r, half), b = topOnly ? 0 : Math.min(r, half);
+    const half = Math.floor((h * d) / 2) / d, cap = Math.floor(Math.min(r, half) * d) / d, a = bottomOnly ? 0 : cap, b = topOnly ? 0 : cap; // whole device pixels, or hairlines show
     if (a) g.drawImage(c, 0, 0, W, (a / r) * R, x, y, w, a);
     if (b) g.drawImage(c, 0, c.height - (b / r) * R, W, (b / r) * R, x, y + h - b, w, b);
     if (h - a - b > 0) { g.fillStyle = color; g.fillRect(x, y + a, w, h - a - b); }
