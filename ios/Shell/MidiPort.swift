@@ -14,7 +14,7 @@ final class MidiPort {
     func start() {
         guard !started else { rescan(); return }
         started = true
-        MIDIClientCreateWithBlock("Fallboard" as CFString, &client) { [weak self] note in
+        MIDIClientCreateWithBlock("Clara" as CFString, &client) { [weak self] note in
             guard note.pointee.messageID == .msgSetupChanged else { return }
             DispatchQueue.main.async { self?.rescan() }
         }

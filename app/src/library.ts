@@ -104,7 +104,7 @@ export function libraryView(go: Go): { el: HTMLElement; leave(): void } {
   input.to = { on: (p, v, t) => rec?.noteOn(p, v, t), off: (p, t) => rec?.noteOff(p, t), pedal: () => {} };
 
   const el = h('main.library',
-    h('header.lib', h('div', h('h1', 'Fallboard'), h('p', streak > 1 ? `${streak} days in a row` : total >= 1 ? `${Math.round(total)} minutes in two weeks` : 'Pick a song, or bring your own MIDI file')), week, status),
+    h('header.lib', h('div', h('h1', 'Clara'), h('p', streak > 1 ? `${streak} days in a row` : total >= 1 ? `${Math.round(total)} minutes in two weeks` : 'Pick a song, or bring your own MIDI file')), week, status),
     h('div.libacts', h('button.primary', { type: 'button', onclick: () => pick.click() }, icon('open', 20), 'Open MIDI or MusicXML'), recBtn, pick),
     mineHead, mine, h('h2', 'Songs to start with'), list);
   return { el, leave: () => { offDev(); input.to = null; } };

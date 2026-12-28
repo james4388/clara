@@ -11,12 +11,12 @@ export type NativeMsg =
   | { type: 'open'; name: string; data: string };
 
 interface Handler { postMessage(m: unknown): void }
-const handler: Handler | undefined = (window as unknown as { webkit?: { messageHandlers?: { fallboard?: Handler } } }).webkit?.messageHandlers?.fallboard;
+const handler: Handler | undefined = (window as unknown as { webkit?: { messageHandlers?: { clara?: Handler } } }).webkit?.messageHandlers?.clara;
 export const isNative = !!handler;
 export const isIPad = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 const listeners = new Set<(m: NativeMsg) => void>();
-(window as unknown as { fallboardNative: (m: NativeMsg) => void }).fallboardNative = m => { for (const l of listeners) l(m); };
+(window as unknown as { claraNative: (m: NativeMsg) => void }).claraNative = m => { for (const l of listeners) l(m); };
 export const onNative = (f: (m: NativeMsg) => void) => { listeners.add(f); return () => listeners.delete(f); };
 export function native(cmd: string, args: Record<string, unknown> = {}): void { handler?.postMessage({ cmd, ...args }); }
 

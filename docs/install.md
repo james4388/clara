@@ -1,4 +1,4 @@
-# Putting Fallboard on an iPad
+# Putting Clara on an iPad
 
 Three ways, from quickest to most complete.
 
@@ -15,12 +15,12 @@ if the Mac is on an older one, update it first or get an older Xcode from Apple'
 
 1. Get the code and open it. Paste this in Terminal:
    ```
-   git clone https://github.com/james4388/fallboard.git && open fallboard/ios/Fallboard.xcodeproj
+   git clone https://github.com/james4388/clara.git && open clara/ios/Clara.xcodeproj
    ```
    If it asks for a password, use **Code > Download ZIP** on the repository's page instead, then open
-   `ios/Fallboard.xcodeproj`.
+   `ios/Clara.xcodeproj`.
 2. In Xcode, open **Settings > Accounts** and add your Apple Account. A free one is enough.
-3. Click **Fallboard** at the top of the file list, open **Signing & Capabilities**, and choose your name under **Team**. If it
+3. Click **Clara** at the top of the file list, open **Signing & Capabilities**, and choose your name under **Team**. If it
    says the bundle identifier is taken, add a few letters to it.
 4. Connect the iPad with a cable, unlock it and tap **Trust**. Choose it in the device menu at the top of Xcode.
 5. On the iPad, turn on **Settings > Privacy & Security > Developer Mode**. It restarts. The switch appears after the iPad has
@@ -35,12 +35,12 @@ installs without a cable.
 ## Without a Mac
 
 1. Install **Swift Playground** from the App Store on the iPad.
-2. Save `Fallboard.swiftpm.zip` to the Files app and tap it once to unpack it.
-3. Tap `Fallboard.swiftpm`, then the play button.
+2. Save `Clara.swiftpm.zip` to the Files app and tap it once to unpack it.
+3. Tap `Clara.swiftpm`, then the play button.
 
 ## Connecting the piano
 
-- **Bluetooth:** switch on Bluetooth MIDI on the piano. Do not pair it in the iPad's Settings. In Fallboard tap **Connect
+- **Bluetooth:** switch on Bluetooth MIDI on the piano. Do not pair it in the iPad's Settings. In Clara tap **Connect
   piano > Connect** and pick it from the list. A piano's Bluetooth *audio* is a separate thing and carries no notes.
 - **Cable:** a USB cable from the piano's "USB to Host" port to the iPad. It shows up by itself.
 - **Microphone:** for any piano. Tap **Start listening**. Put the iPad on the music stand and practise with **Wait for me**.

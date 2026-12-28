@@ -18,8 +18,8 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
     override func viewDidLoad() {
         super.viewDidLoad()
         let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(self, forURLScheme: "fallboard")
-        config.userContentController.add(self, name: "fallboard")
+        config.setURLSchemeHandler(self, forURLScheme: "clara")
+        config.userContentController.add(self, name: "clara")
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         web = WKWebView(frame: view.bounds, configuration: config)
@@ -31,7 +31,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
         web.backgroundColor = .black
         web.isInspectable = true
         view.addSubview(web)
-        web.load(URLRequest(url: URL(string: "fallboard://app/index.html")!))
+        web.load(URLRequest(url: URL(string: "clara://app/index.html")!))
 
         midi.onEvent = { [weak self] status, d1, d2, ago in
             self?.send(["type": "midi", "d": [Int(status), Int(d1), Int(d2)], "ago": ago])
@@ -77,7 +77,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
 
     private func send(_ message: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
-        web.evaluateJavaScript("window.fallboardNative && fallboardNative(\(json))", completionHandler: nil)
+        web.evaluateJavaScript("window.claraNative && claraNative(\(json))", completionHandler: nil)
     }
 
     private func showBluetooth() {
@@ -102,7 +102,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
     // MARK: Serving the page
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-        guard let url = Bundle.main.url(forResource: "fallboard", withExtension: "html") ?? Self.packagePage, let data = try? Data(contentsOf: url) else {
+        guard let url = Bundle.main.url(forResource: "clara", withExtension: "html") ?? Self.packagePage, let data = try? Data(contentsOf: url) else {
             task.didFailWithError(URLError(.fileDoesNotExist)); return
         }
         let head = HTTPURLResponse(url: task.request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
@@ -115,7 +115,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
 
     private static var packagePage: URL? {
         #if SWIFT_PACKAGE
-        return Bundle.module.url(forResource: "fallboard", withExtension: "html")
+        return Bundle.module.url(forResource: "clara", withExtension: "html")
         #else
         return nil
         #endif

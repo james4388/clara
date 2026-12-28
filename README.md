@@ -1,4 +1,4 @@
-# Fallboard
+# Clara
 
 A piano practice app for iPad. Notes fall onto a keyboard or show as sheet music, the music can wait for you, and the app
 hears your piano over Bluetooth, by cable or through the microphone.
@@ -16,7 +16,7 @@ hears your piano over Bluetooth, by cable or through the microphone.
 | `ios/Shell/` | A small Swift shell: Bluetooth and cable MIDI, microphone, piano sound, share sheet | the built page |
 | `tools/` | Build, a local server, and the scripts that measured the engine | |
 
-The app is one web page, `dist/fallboard.html`. Safari can run it as it is, with the microphone. The shell exists because
+The app is one web page, `dist/clara.html`. Safari can run it as it is, with the microphone. The shell exists because
 Safari has no access to MIDI pianos.
 
 ## Working on it
@@ -24,8 +24,8 @@ Safari has no access to MIDI pianos.
 ```
 npm run check                      # types
 npm test                           # engine tests
-npm run build                      # dist/fallboard.html, also copied into ios/Shell/Resources
-node tools/build.mjs --playground  # also dist/Fallboard.swiftpm.zip, for Swift Playground on an iPad
+npm run build                      # dist/clara.html, also copied into ios/Shell/Resources
+node tools/build.mjs --playground  # also dist/Clara.swiftpm.zip, for Swift Playground on an iPad
 node engine/examples/coach.ts      # the engine giving a lesson, with no screen at all
 ```
 

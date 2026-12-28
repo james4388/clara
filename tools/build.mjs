@@ -1,4 +1,4 @@
-// Builds the app into one self-contained page: dist/fallboard.html, also copied into the iPad shell.
+// Builds the app into one self-contained page: dist/clara.html, also copied into the iPad shell.
 import { build } from 'esbuild';
 import { readFileSync, readdirSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
 const root = new URL('..', import.meta.url).pathname;
@@ -11,14 +11,14 @@ const js = r.outputFiles[0].text.replace(/<\/script/gi, '<\\/script').replace(/<
 const html = readFileSync(root + 'app/index.html', 'utf8')
   .replace('/*CSS*/', () => readFileSync(root + 'app/style.css', 'utf8')).replace('/*DATA*/', () => JSON.stringify({ samples, songs })).replace('/*JS*/', () => js);
 mkdirSync(root + 'dist', { recursive: true });
-writeFileSync(root + 'dist/fallboard.html', html);
-const shell = root + 'ios/Shell/Resources'; if (existsSync(shell)) writeFileSync(shell + '/fallboard.html', html);
-console.log('dist/fallboard.html', (html.length / 1e6).toFixed(2) + ' MB, script', (js.length / 1e6).toFixed(2) + ' MB');
+writeFileSync(root + 'dist/clara.html', html);
+const shell = root + 'ios/Shell/Resources'; if (existsSync(shell)) writeFileSync(shell + '/clara.html', html);
+console.log('dist/clara.html', (html.length / 1e6).toFixed(2) + ' MB, script', (js.length / 1e6).toFixed(2) + ' MB');
 if (process.argv.includes('--playground')) {
   // The same shell as an app playground, for Swift Playground on the iPad itself.
   const { cpSync, rmSync } = await import('node:fs'); const { execFileSync } = await import('node:child_process');
-  const out = root + 'dist/Fallboard.swiftpm'; rmSync(out, { recursive: true, force: true }); rmSync(out + '.zip', { force: true });
+  const out = root + 'dist/Clara.swiftpm'; rmSync(out, { recursive: true, force: true }); rmSync(out + '.zip', { force: true });
   cpSync(root + 'ios/Shell', out, { recursive: true }); cpSync(root + 'ios/playground/Package.swift', out + '/Package.swift');
-  execFileSync('zip', ['-qry', 'Fallboard.swiftpm.zip', 'Fallboard.swiftpm'], { cwd: root + 'dist' });
-  console.log('dist/Fallboard.swiftpm.zip');
+  execFileSync('zip', ['-qry', 'Clara.swiftpm.zip', 'Clara.swiftpm'], { cwd: root + 'dist' });
+  console.log('dist/Clara.swiftpm.zip');
 }

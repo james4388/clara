@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct FallboardApp: App {
+struct ClaraApp: App {
     var body: some Scene {
         WindowGroup {
             WebScreen()

@@ -4,13 +4,13 @@ import PackageDescription
 import AppleProductTypes
 
 let package = Package(
-    name: "Fallboard",
+    name: "Clara",
     platforms: [.iOS("16.4")],
     products: [
         .iOSApplication(
-            name: "Fallboard",
+            name: "Clara",
             targets: ["AppModule"],
-            bundleIdentifier: "com.james4388.fallboard",
+            bundleIdentifier: "com.james4388.clara",
             displayVersion: "0.1",
             bundleVersion: "1",
             appIcon: .asset("AppIcon"),
@@ -18,8 +18,8 @@ let package = Package(
             supportedDeviceFamilies: [.pad, .phone],
             supportedInterfaceOrientations: [.landscapeRight, .landscapeLeft, .portrait, .portraitUpsideDown(.when(deviceFamilies: [.pad]))],
             capabilities: [
-                .bluetoothAlways(purposeString: "Fallboard connects to your piano over Bluetooth to see which keys you play."),
-                .microphone(purposeString: "Fallboard listens to your piano to check the notes you play. Sound stays on this iPad."),
+                .bluetoothAlways(purposeString: "Clara connects to your piano over Bluetooth to see which keys you play."),
+                .microphone(purposeString: "Clara listens to your piano to check the notes you play. Sound stays on this iPad."),
             ]
         )
     ],

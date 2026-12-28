@@ -40,6 +40,7 @@ let dbp: Promise<IDBDatabase> | null = null;
 const memSongs = new Map<string, StoredSong>();
 function db(): Promise<IDBDatabase> {
   return (dbp ??= new Promise((ok, no) => {
+    // The app's first name. Songs people saved before it became Clara live here, so this stays.
     const r = indexedDB.open('fallboard', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('songs', { keyPath: 'id' });
     r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
