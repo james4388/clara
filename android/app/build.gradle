@@ -1,0 +1,12 @@
+// For Android Studio. tools/build-android.sh builds the same app without it.
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.james4388.clara'
+    compileSdk 35
+    defaultConfig { applicationId 'com.james4388.clara'; minSdk 31; targetSdk 35; versionCode 1; versionName '0.1' }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    testOptions { unitTests { includeAndroidResources = true } }
+    // The page is shared with the iPad app, so there is one copy of it.
+    sourceSets { main { assets.srcDirs = ['../../ios/Shell/Resources'] } }
+}
+dependencies { testImplementation 'org.robolectric:robolectric:4.16'; testImplementation 'junit:junit:4.13.2' }

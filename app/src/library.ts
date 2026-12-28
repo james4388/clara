@@ -2,7 +2,7 @@ import { autoFinger, readMidi, readMusicXmlFile, songTimes, writeMidi, Recorder 
 import type { Song } from '../../engine/src/index.ts';
 import { DATA, hearing, input, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
 import { h, icon, sheetPanel, toast } from './dom.ts';
-import { fromB64 } from './platform.ts';
+import { DEVICE, can, fromB64 } from './platform.ts';
 import { BUILT_INS } from './songs.ts';
 import { dayKey, dropSong, listSongs, loadProgress, practiceDays, putSong } from './store.ts';
 import type { StoredSong } from './store.ts';
@@ -69,7 +69,7 @@ export function libraryView(go: Go): { el: HTMLElement; leave(): void } {
     const all = await listSongs();
     mineHead.hidden = !all.length;
     mine.replaceChildren(...all.map(s => card(s.id, s.title, s.composer || time(s.seconds), s.hasFingers ? 'has fingerings' : time(s.seconds), () => go({ id: s.id, song: loadStored(s) }), () => {
-      const close = sheetPanel(s.title, [h('button.wide.danger', { onclick: async () => { await dropSong(s.id); close(); void refresh(); } }, icon('trash'), 'Remove from this iPad')]);
+      const close = sheetPanel(s.title, [h('button.wide.danger', { onclick: async () => { await dropSong(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)]);
     })));
   }
   list.append(...BUILT_INS.map(b => card(b.id, b.title, b.composer, LEVEL[b.level], () => go({ id: b.id, song: loadBuiltIn(b.id) }))));
@@ -117,10 +117,10 @@ export function connectPanel(): void {
   const draw = () => {
     body.replaceChildren(
       h('section.opt', h('h3', icon('plug'), 'Bluetooth or cable'),
-        h('p', midi.names.length ? `Connected: ${midi.names.join(', ')}` : midi.supported ? 'Best for digital pianos: every key is certain, at any speed.' : 'Safari cannot reach a MIDI piano. The installed iPad app can.'),
-        midi.supported ? h('button.primary', { onclick: () => { void midi.connect().catch(() => toast('The browser did not allow it.')); } }, midi.names.length ? 'Connect another' : 'Connect') : null),
+        h('p', midi.names.length ? `Connected: ${midi.names.join(', ')}` : midi.supported ? 'Best for digital pianos: every key is certain, at any speed.' : 'This page cannot reach a MIDI piano. The installed app can.'),
+        midi.supported ? h('button.primary', { onclick: () => { void midi.connect().catch(() => toast('This page cannot reach a MIDI piano. The installed app can.', 4500)); } }, midi.names.length ? 'Connect another' : 'Connect') : null),
       h('section.opt', h('h3', icon('mic'), 'Listen with the microphone'),
-        h('p', mic.state === 'on' ? 'Listening. Play a few notes and watch the meter.' : mic.state === 'denied' ? 'The microphone is not on yet. If you just allowed it, tap again. If you opened this page inside the Claude app, open it in Safari instead.' : mic.state === 'failed' ? 'No microphone could be opened.' : 'For any piano. Put the iPad on the music stand. Works best one hand at a time.'),
+        h('p', mic.state === 'on' ? 'Listening. Play a few notes and watch the meter.' : mic.state === 'denied' ? 'The microphone is not on yet. If you just allowed it, tap again.' + (can('mic') ? ` Otherwise allow it for Clara in your ${DEVICE}'s settings.` : ' If you opened this page inside the Claude app, open it in your browser instead.') : mic.state === 'failed' ? 'No microphone could be opened.' : `For any piano. Put the ${DEVICE} ${DEVICE === 'computer' ? 'near the piano' : 'on the music stand'}. Works best one hand at a time.`),
         mic.state === 'on' ? meter() : null,
         mic.state === 'on' ? h('label.row', h('span', 'Sensitivity', h('small', 'Raise it if notes are missed, lower it if wrong notes count')), range(settings.micLevel, v => { settings.micLevel = v; keepSettings(); })) : null,
         h(mic.state === 'on' ? 'button.ghost' : 'button.primary', { onclick: () => { sound.unlock(); if (mic.state === 'on') mic.stop(); else void startMic(); } }, mic.state === 'on' ? 'Stop listening' : mic.state === 'starting' ? 'Starting' : 'Start listening')));

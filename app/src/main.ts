@@ -21,7 +21,14 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 // Files dropped on the page or sent to the app from Files or Mail.
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) await openFile(f.name, new Uint8Array(await f.arrayBuffer())); });
-onNative(m => { if (m.type === 'open') void openFile(m.name, fromB64(m.data)); });
+onNative(m => {
+  if (m.type === 'open') void openFile(m.name, fromB64(m.data));
+  else if (m.type === 'back') {
+    // The innermost thing first: a panel, then the screen, then the app.
+    const panel = [...document.querySelectorAll('.scrim')].pop(), back = document.querySelector<HTMLElement>('[data-back]');
+    if (panel) panel.dispatchEvent(new Event('closepanel')); else if (back) back.click(); else native('leave');
+  }
+});
 async function openFile(name: string, data: Uint8Array) { try { const s = await importFile(name, data); player({ id: s.id, song: loadStored(s) }); } catch (e) { toast((e as Error).message, 5000); } }
 native('hello');
 // For the automated screen checks.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#f4eee4" android:pathData="M0,62h108v46h-108z" />
+    <path android:fillColor="#5cc8d8" android:pathData="M28.5,62h17v46h-17z" />
+    <path android:fillColor="#ff8a5c" android:pathData="M62.5,62h17v46h-17z" />
+    <path android:fillColor="#231b28" android:pathData="M-5.85,62h0.7v46h-0.7z" />
+    <path android:fillColor="#231b28" android:pathData="M11.15,62h0.7v46h-0.7z" />
+    <path android:fillColor="#231b28" android:pathData="M28.15,62h0.7v46h-0.7z" />
+    <path android:fillColor="#231b28" android:pathData="M45.15,62h0.7v46h-0.7z" />
+    <path android:fillColor="#231b28" android:pathData="M62.15,62h0.7v46h-0.7z" />
+    <path android:fillColor="#231b28" android:pathData="M79.15,62h0.7v46h-0.7z" />
+    <path android:fillColor="#231b28" android:pathData="M96.15,62h0.7v46h-0.7z" />
+    <path android:fillColor="#231b28" android:pathData="M6.5,62h10v15.4a1.6,1.6 0 0 1 -1.6,1.6h-6.8a1.6,1.6 0 0 1 -1.6,-1.6v-15.4z" />
+    <path android:fillColor="#231b28" android:pathData="M23.5,62h10v15.4a1.6,1.6 0 0 1 -1.6,1.6h-6.8a1.6,1.6 0 0 1 -1.6,-1.6v-15.4z" />
+    <path android:fillColor="#231b28" android:pathData="M40.5,62h10v15.4a1.6,1.6 0 0 1 -1.6,1.6h-6.8a1.6,1.6 0 0 1 -1.6,-1.6v-15.4z" />
+    <path android:fillColor="#231b28" android:pathData="M74.5,62h10v15.4a1.6,1.6 0 0 1 -1.6,1.6h-6.8a1.6,1.6 0 0 1 -1.6,-1.6v-15.4z" />
+    <path android:fillColor="#231b28" android:pathData="M91.5,62h10v15.4a1.6,1.6 0 0 1 -1.6,1.6h-6.8a1.6,1.6 0 0 1 -1.6,-1.6v-15.4z" />
+    <path android:fillColor="#c43357" android:pathData="M0,59h108v3.2h-108z" />
+    <path android:fillColor="#5cc8d8" android:pathData="M34.7,38h4.6a4,4 0 0 1 4,4v9a4,4 0 0 1 -4,4h-4.6a4,4 0 0 1 -4,-4v-9a4,4 0 0 1 4,-4z" />
+    <path android:fillColor="#ff8a5c" android:pathData="M68.7,-6h4.6a4,4 0 0 1 4,4v40a4,4 0 0 1 -4,4h-4.6a4,4 0 0 1 -4,-4v-40a4,4 0 0 1 4,-4z" />
+</vector>

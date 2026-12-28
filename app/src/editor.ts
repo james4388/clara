@@ -27,12 +27,12 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
   const Y = (p: number) => RULER + (108 - p) * sy - y0, P = (y: number) => 108 - Math.floor((y - RULER + y0) / sy);
 
   const actions = h('div.edacts');
-  const toolSeg = segmented<Tool>('Tool', [['pan', 'Move around'], ['select', 'Select'], ['add', 'Add notes']], tool, v => { tool = v; showActs(); });
+  const toolSeg = segmented<Tool>('Tool', [['pan', 'Move around|Move'], ['select', 'Select'], ['add', 'Add notes|Add']], tool, v => { tool = v; showActs(); });
   const undo = h('button.ib', { 'aria-label': 'Undo', onclick: () => { ed.undo(); changed(); } }, icon('undo')), redo = h('button.ib', { 'aria-label': 'Redo', onclick: () => { ed.redo(); changed(); } }, icon('redo'));
   const playBtn = h('button.ib', { 'aria-label': 'Play from here', onclick: () => play() }, icon('play'));
   const saveBtn = h('button.primary', { onclick: () => { void save(); } }, 'Save');
   const el = h('main.editor',
-    h('header.bar', h('button.ib', { 'aria-label': 'Back without saving', onclick: () => leaveAsk() }, icon('back')), h('div.title', h('strong', song.title), h('small', 'Editing')), toolSeg, playBtn, undo, redo, saveBtn),
+    h('header.bar', h('button.ib', { 'aria-label': 'Back without saving', 'data-back': true, onclick: () => leaveAsk() }, icon('back')), h('div.title', h('strong', song.title), h('small', 'Editing')), toolSeg, playBtn, undo, redo, saveBtn),
     canvas, actions);
 
   let asked = false;

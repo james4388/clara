@@ -46,10 +46,18 @@ export function icon(name: string, size = 22): SVGSVGElement {
   return s;
 }
 
-/** Row of choices where one is on. */
+/** Which shape the screen has: a phone upright, a phone on its side, or anything roomier. Style rules and screens go by this. */
+export type Shape = 'narrow' | 'short' | 'wide';
+export const shape = (): Shape => (innerHeight < 520 && innerWidth > innerHeight ? 'short' : innerWidth < 600 ? 'narrow' : 'wide');
+const shapes = new Set<() => void>();
+export const onShape = (f: () => void) => { shapes.add(f); return () => shapes.delete(f); };
+const reshape = () => { const s = shape(), d = document.documentElement.dataset; if (d.shape !== s) { d.shape = s; shapes.forEach(f => f()); } };
+reshape(); addEventListener('resize', reshape);
+
+/** Row of choices where one is on. A text like "Wait for me|Wait" has a shorter form for phones. */
 export function segmented<T extends string>(label: string, options: [T, string][], value: T, change: (v: T) => void): HTMLElement & { set(v: T): void } {
   const box = h('div.seg', { role: 'group', 'aria-label': label }) as unknown as HTMLElement & { set(v: T): void };
-  const btns = options.map(([v, text]) => h('button', { type: 'button', 'data-v': v, onclick: () => { box.set(v); change(v); } }, text));
+  const btns = options.map(([v, text]) => h('button', { type: 'button', 'data-v': v, 'aria-label': text.split('|')[0], onclick: () => { box.set(v); change(v); } }, ...(text.includes('|') ? [h('span.lg', text.split('|')[0]), h('span.sm', text.split('|')[1])] : [text])));
   box.append(...btns);
   box.set = v => btns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
   box.set(value);
@@ -73,7 +81,7 @@ export function toast(text: string, ms = 3200): void {
 /** Panel over the page. Returns a function that closes it. */
 export function sheetPanel(title: string, body: Node[], onclose?: () => void): () => void {
   const close = () => { bg.remove(); onclose?.(); };
-  const bg = h('div.scrim', { onclick: (e: Event) => { if (e.target === bg) close(); } },
+  const bg = h('div.scrim', { onclosepanel: close, onclick: (e: Event) => { if (e.target === bg) close(); } },
     h('section.panel', { role: 'dialog', 'aria-label': title }, h('header', h('h2', title), h('button.ib', { 'aria-label': 'Close', onclick: close }, icon('close'))), h('div.pbody', ...body)));
   document.body.append(bg);
   return close;

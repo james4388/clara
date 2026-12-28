@@ -1,7 +1,7 @@
 import { LessonRunner, PracticeSession, ScoreKeeper, autoFinger, assignParts, chordName, keyAt, planSong, songKeys, suggest, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
 import type { HandChoice, Mode, Note, PartRole, PracticeEvent, Song, Suggestion } from '../../engine/src/index.ts';
 import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, settings, sound, themeChanged } from './app.ts';
-import { h, icon, segmented, sheetPanel, toast, toggleRow } from './dom.ts';
+import { h, icon, onShape, segmented, shape, sheetPanel, toast, toggleRow } from './dom.ts';
 import { FallView } from './fall.ts';
 import type { FallOptions } from './fall.ts';
 import { SheetView } from './sheet.ts';
@@ -39,10 +39,20 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   let toldEcho = false;
   const viewSeg = segmented('View', [['fall', 'Notes'], ['both', 'Both'], ['sheet', 'Sheet']], settings.view, v => { settings.view = v; keepSettings(); applyView(); });
   const title = h('div.title', h('strong', song.title), h('small', song.composer));
-  const top = h('header.bar', h('button.ib', { 'aria-label': 'Back to songs', onclick: () => goBack() }, icon('back')), title, viewSeg, devBtn,
+  const edit = () => { stop(); goEdit({ id: open.id, song }, session.tick); };
+  const backBtn = h('button.ib', { 'aria-label': 'Back to songs', 'data-back': true, onclick: () => goBack() }, icon('back'));
+  const tools = [
     h('button.ib', { 'aria-label': 'Guided practice', title: 'Guided practice', onclick: () => lessonPanel() }, icon('steps')),
-    h('button.ib', { 'aria-label': 'Edit notes', title: 'Edit notes', onclick: () => { stop(); goEdit({ id: open.id, song }, session.tick); } }, icon('edit')),
-    h('button.ib', { 'aria-label': 'Settings', onclick: () => settingsPanel() }, icon('gear')));
+    h('button.ib', { 'aria-label': 'Edit notes', title: 'Edit notes', onclick: edit }, icon('edit')),
+    h('button.ib', { 'aria-label': 'Settings', onclick: () => settingsPanel() }, icon('gear'))];
+  // On a phone lying down everything shares one row, so the view is one button and the rest sits behind "more".
+  const NEXT = { fall: 'both', both: 'sheet', sheet: 'fall' } as const, VIEW = { fall: 'Notes', both: 'Both', sheet: 'Sheet' };
+  const viewBtn = h('button.tog', { type: 'button', onclick: () => { settings.view = NEXT[settings.view]; keepSettings(); applyView(); } });
+  const moreBtn = h('button.ib', { 'aria-label': 'More', onclick: () => {
+    const row = (name: string, ic: string, f: () => void) => h('button.ghost.wide', { onclick: () => { close(); f(); } }, icon(ic, 19), name);
+    const close = sheetPanel(song.title, [row('Guided practice', 'steps', lessonPanel), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
+  } }, icon('more'));
+  const top = h('header.bar');
 
   // ---- timeline
   const map = h('canvas.map', { 'aria-label': 'Song map. Drag to move, or drag the loop handles.' });
@@ -51,16 +61,21 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
 
   // ---- transport
   const playBtn = h('button.play', { type: 'button', 'aria-label': 'Play', onclick: () => toggle() }, icon('play', 28));
-  const handSeg = segmented<HandChoice>('Hands to practise', [['L', 'Left'], ['both', 'Both'], ['R', 'Right']], session.settings.hands, v => { set({ hands: v }); });
-  const modeSeg = segmented<Mode>('How to practise', [['watch', 'Watch'], ['wait', 'Wait for me'], ['flow', 'In time']], session.settings.mode, v => { setMode(v); });
+  const handSeg = segmented<HandChoice>('Hands to practise', [['L', 'Left|L'], ['both', 'Both'], ['R', 'Right|R']], session.settings.hands, v => { set({ hands: v }); });
+  const modeSeg = segmented<Mode>('How to practise', [['watch', 'Watch'], ['wait', 'Wait for me|Wait'], ['flow', 'In time']], session.settings.mode, v => { setMode(v); });
   const speedOut = h('button.speed', { type: 'button', 'aria-label': 'Speed, tap for 100%', onclick: () => speed(1) });
-  const loopBtn = h('button.tog', { type: 'button', onclick: () => toggleLoop() }, icon('loop', 20), 'Loop');
-  const metBtn = h('button.tog', { type: 'button', onclick: () => set({ metronome: !session.settings.metronome }) }, icon('metronome', 20), 'Click');
-  const transport = h('footer.transport',
-    h('div.grp', h('button.ib', { 'aria-label': 'Back to start', onclick: () => { seek(session.settings.loop?.from ?? 0); } }, icon('restart')), playBtn),
-    modeSeg, handSeg,
-    h('div.grp.sp', h('button.ib', { 'aria-label': 'Slower', onclick: () => stepSpeed(-1) }, icon('minus', 20)), speedOut, h('button.ib', { 'aria-label': 'Faster', onclick: () => stepSpeed(1) }, icon('plus', 20))),
-    h('div.grp', loopBtn, metBtn));
+  const loopBtn = h('button.tog', { type: 'button', 'aria-label': 'Loop', onclick: () => toggleLoop() }, icon('loop', 20), h('span.lg', 'Loop'));
+  const metBtn = h('button.tog', { type: 'button', 'aria-label': 'Click', onclick: () => set({ metronome: !session.settings.metronome }) }, icon('metronome', 20), h('span.lg', 'Click'));
+  const restart = h('button.ib.restart', { 'aria-label': 'Back to start', onclick: () => { seek(session.settings.loop?.from ?? 0); } }, icon('restart'));
+  const speedGrp = h('div.grp.sp', h('button.ib', { 'aria-label': 'Slower', onclick: () => stepSpeed(-1) }, icon('minus', 20)), speedOut, h('button.ib', { 'aria-label': 'Faster', onclick: () => stepSpeed(1) }, icon('plus', 20)));
+  const transport = h('footer.transport');
+  function arrange() {
+    const s = shape(), go = h('div.grp', restart, playBtn), extra = h('div.grp', loopBtn, metBtn);
+    if (s === 'short') { top.replaceChildren(backBtn, restart, playBtn, modeSeg, handSeg, speedGrp, viewBtn, loopBtn, metBtn, devBtn, moreBtn); transport.replaceChildren(); }
+    else if (s === 'narrow') { top.replaceChildren(backBtn, title, devBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, viewSeg, extra); }
+    else { top.replaceChildren(backBtn, title, viewSeg, devBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, extra); }
+  }
+  arrange();
 
   const lessonBar = h('div.lessonbar', { hidden: true });
   const el = h('main.player', top, stage, lessonBar, timeline, transport);
@@ -169,7 +184,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   function stepSpeed(d: number) { const s = session.settings.speed; const next = d > 0 ? SPEEDS.find(x => x > s + 0.001) : [...SPEEDS].reverse().find(x => x < s - 0.001); if (next) speed(next); }
   function toggleLoop() {
     if (session.settings.loop) { session.update({ loop: null }); }
-    else { const i = Math.max(0, session.bars.findIndex(b => b.end > session.tick + 1)); session.update({ loop: { from: session.bars[i].start, to: session.bars[Math.min(session.bars.length - 1, i + 3)].end } }); toast('Drag the two handles below to choose the bars.', 2600); }
+    else { const i = Math.max(0, session.bars.findIndex(b => b.end > session.tick + 1)); session.update({ loop: { from: session.bars[i].start, to: session.bars[Math.min(session.bars.length - 1, i + 3)].end } }); toast('Drag the two handles on the song map to choose the bars.', 2600); }
     newRun(); sheet.refreshLoop(); showState(); mapDirty = true;
   }
   function practise(s: Suggestion) {
@@ -187,7 +202,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     loopBtn.setAttribute('aria-pressed', String(!!s.loop)); metBtn.setAttribute('aria-pressed', String(s.metronome));
     placeGrips();
   }
-  function applyView() { stage.dataset.view = settings.view; viewSeg.set(settings.view); sheet.scale = settings.view === 'both' ? 0.92 : 1.12; requestAnimationFrame(() => { fall.resize(); sheet.layout(true); sheet.update(session.tick, false); }); }
+  function applyView() { stage.dataset.view = settings.view; viewSeg.set(settings.view); viewBtn.replaceChildren(VIEW[settings.view]); viewBtn.setAttribute('aria-label', `View: ${VIEW[settings.view]}. Tap to change.`);
+    const low = shape() === 'short'; sheet.scale = settings.view === 'both' ? (low ? Math.max(0.6, Math.min(0.92, (stage.clientHeight * 0.5) / 212)) : 0.92) : low ? 0.95 : shape() === 'narrow' ? 0.95 : 1.12; requestAnimationFrame(() => { fall.resize(); sheet.layout(true); sheet.update(session.tick, false); }); }
   function refreshOpts() { fall.opts = fallOpts(); fall.pal = palette(); fall.layout(); }
   function look() { refreshOpts(); sheet.ink = palette().ink; sheet.fingers = settings.fingers; sheet.layout(true); mapDirty = true; }
 
@@ -337,12 +353,15 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const onKey = (e: KeyboardEvent) => { if ((e.target as Element).closest('input,select,.panel')) return; if (e.key === ' ') { e.preventDefault(); toggle(); } else if (e.key === 'ArrowLeft') seek(session.bars[Math.max(0, session.bars.findIndex(b => b.end > session.tick) - 1)]?.start ?? 0); };
   addEventListener('keydown', onKey);
   const ro = new ResizeObserver(() => { fall.resize(); sheet.layout(); mapDirty = true; placeGrips(); });
-  const offs = [onDevices(showDev), onTheme(look)];
+  const offs = [onDevices(showDev), onTheme(look), onShape(() => { arrange(); applyView(); })];
+  // Coming back to a piece that ran on alone helps nobody.
+  const hide = () => { if (document.hidden && session.playing) stop(); };
+  document.addEventListener('visibilitychange', hide);
 
   fall.setSong(song, session); sheet.setSong(song, session); look();
   if (prog.lastTick > 0 && prog.lastTick < song.endTick * 0.97) session.seek(prog.lastTick);
   sound.setVolume(settings.volume);
   showDev(); showState();
   requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); });
-  return { el, leave() { stop(); alive = false; cancelAnimationFrame(raf); lesson?.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); input.to = null; } };
+  return { el, leave() { stop(); alive = false; cancelAnimationFrame(raf); lesson?.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
 }

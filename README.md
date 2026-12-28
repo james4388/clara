@@ -1,10 +1,10 @@
 # Clara
 
-A piano practice app for iPad. Notes fall onto a keyboard or show as sheet music, the music can wait for you, and the app
+A piano practice app for iPad and Android. Notes fall onto a keyboard or show as sheet music, the music can wait for you, and the app
 hears your piano over Bluetooth, by cable or through the microphone.
 
 - **Try it now:** `npm install && npm run build && npm run serve`, then open the address it prints.
-- **Put it on an iPad:** [docs/install.md](docs/install.md)
+- **Put it on an iPad, phone or tablet:** [docs/install.md](docs/install.md)
 - **Build something else on the engine:** [engine/README.md](engine/README.md)
 
 ## How it is put together
@@ -14,10 +14,12 @@ hears your piano over Bluetooth, by cable or through the microphone.
 | `engine/` | Files, hands, fingering, sheet layout, practice rules, coaching, editing, note listening | nothing |
 | `app/` | The screens: song list, player, editor, settings | `engine/`, VexFlow for drawing notes on staves |
 | `ios/Shell/` | A small Swift shell: Bluetooth and cable MIDI, microphone, piano sound, share sheet | the built page |
+| `android/` | The same shell for Android, in Java: Bluetooth and cable MIDI, microphone, opening and saving files | the built page |
 | `tools/` | Build, a local server, and the scripts that measured the engine | |
 
 The app is one web page, `dist/clara.html`. Safari can run it as it is, with the microphone. The shell exists because
-Safari has no access to MIDI pianos.
+Safari has no access to MIDI pianos. A second one does the same on Android. Both speak the messages in
+[docs/shell.md](docs/shell.md), so a feature is written once.
 
 ## Working on it
 
@@ -26,6 +28,7 @@ npm run check                      # types
 npm test                           # engine tests
 npm run build                      # dist/clara.html, also copied into ios/Shell/Resources
 node tools/build.mjs --playground  # also dist/Clara.swiftpm.zip, for Swift Playground on an iPad
+tools/build-android.sh             # dist/Clara.apk; needs no Android SDK, see the top of the file
 node engine/examples/coach.ts      # the engine giving a lesson, with no screen at all
 ```
 
@@ -33,9 +36,11 @@ Needs Node 22.18 or later. Build before opening the Xcode project after changing
 
 ## What has and has not been tested
 
-Tested: the engine on real MIDI files and concert recordings, the screens at iPad size in Chromium and in WebKit (the engine
-inside Safari), and the messages between page and shell with a stand-in for the shell.
+Tested: the engine on real MIDI files and concert recordings; the screens at iPad and phone size in Chromium, and at iPad size in
+WebKit (the engine inside Safari); the messages between page and shell with stand-ins for both shells; and the Android shell's
+start, permissions, microphone, files and back gesture in Robolectric, a pretend Android.
 
-Not tested yet: the Swift shell has never been compiled, and nothing has run on a real iPad with a real piano.
+Not tested yet: the Swift shell has never been compiled, `android/` has not been opened in Android Studio, and nothing has run on a
+real iPad or phone with a real piano.
 
 Credits and licences: [THIRD_PARTY.md](THIRD_PARTY.md).

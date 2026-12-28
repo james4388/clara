@@ -1,6 +1,7 @@
 /**
- * What the app needs from the device, in one place. Inside the iPad app the Swift shell
- * answers; in a browser the web platform does, as far as it can.
+ * What the app needs from the device, in one place. Inside the installed apps a shell answers
+ * (Swift on iPad, Java on Android); in a browser the web platform does, as far as it can.
+ * Both shells speak the messages in docs/shell.md, so a feature is written once, here.
  */
 export type NativeMsg =
   | { type: 'hello'; version: string; device: string }
@@ -8,12 +9,22 @@ export type NativeMsg =
   | { type: 'devices'; inputs: string[] }
   | { type: 'mic'; rate: number; pcm: string }
   | { type: 'micState'; state: 'on' | 'off' | 'denied' | 'failed'; headphones: boolean; error?: string }
-  | { type: 'open'; name: string; data: string };
+  | { type: 'open'; name: string; data: string }
+  /** Android's back gesture. */
+  | { type: 'back' };
 
 interface Handler { postMessage(m: unknown): void }
-const handler: Handler | undefined = (window as unknown as { webkit?: { messageHandlers?: { clara?: Handler } } }).webkit?.messageHandlers?.clara;
+interface AndroidShell { post(json: string): void; abilities(): string }
+const host = window as unknown as { webkit?: { messageHandlers?: { clara?: Handler } }; claraShell?: AndroidShell };
+const swift = host.webkit?.messageHandlers?.clara, android = host.claraShell;
+const handler: Handler | undefined = swift ?? (android && { postMessage: m => android.post(JSON.stringify(m)) });
 export const isNative = !!handler;
-export const isIPad = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+/** What the shell does itself. The page does the rest with web standards. */
+const abilities = new Set(swift ? ['midi', 'mic', 'save', 'sound'] : android ? android.abilities().split(' ') : []);
+export const can = (what: 'midi' | 'mic' | 'save' | 'sound') => abilities.has(what);
+/** What to call the thing in the player's hands. */
+export const DEVICE = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad'
+  : /iPhone|Android/.test(navigator.userAgent) ? (Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet') : 'computer';
 
 const listeners = new Set<(m: NativeMsg) => void>();
 (window as unknown as { claraNative: (m: NativeMsg) => void }).claraNative = m => { for (const l of listeners) l(m); };
@@ -28,7 +39,7 @@ export interface KeyInput { on(pitch: number, vel: number, at: number): void; of
 
 export class MidiLink {
   names: string[] = [];
-  supported = isNative || 'requestMIDIAccess' in navigator;
+  supported = can('midi') || 'requestMIDIAccess' in navigator;
   private readonly to: KeyInput;
   private readonly changed: () => void;
   private outs: { send(d: number[]): void }[] = [];
@@ -43,7 +54,7 @@ export class MidiLink {
   }
   /** Shows the pairing screen in the app, or asks the browser for access. */
   async connect(): Promise<void> {
-    if (isNative) { native('bluetooth'); return; }
+    if (can('midi')) { native('bluetooth'); return; }
     if (!this.supported) return;
     const acc = await (navigator as unknown as { requestMIDIAccess(): Promise<{ inputs: Map<string, { name: string; onmidimessage: unknown }>; outputs: Map<string, { send(d: number[]): void }>; onstatechange: unknown }> }).requestMIDIAccess();
     const scan = () => {
@@ -64,7 +75,7 @@ export class MidiLink {
     else if (kind === 0x80 || kind === 0x90) this.to.off(d[1], at);
     else if (kind === 0xb0 && d[1] === 64) this.to.pedal(d[2] >= 64, at);
   }
-  send(bytes: number[]): void { if (isNative) native('midi.out', { bytes }); else for (const o of this.outs) o.send(bytes); }
+  send(bytes: number[]): void { if (can('midi')) native('midi.out', { bytes }); else for (const o of this.outs) o.send(bytes); }
 }
 
 /**
@@ -101,7 +112,7 @@ export class Mic {
 
   async start(ctx: () => AudioContext): Promise<void> {
     this.state = 'starting'; this.changed();
-    if (isNative) { native('mic.start'); return; }
+    if (can('mic')) { native('mic.start'); return; }
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotFoundError');
       ctx();
@@ -134,12 +145,12 @@ export class Mic {
     }
     this.changed();
   }
-  stop(): void { if (isNative) native('mic.stop'); if (this.stopWeb) { this.stopWeb(); audioUse('playback'); } this.stopWeb = null; this.state = 'off'; this.changed(); }
+  stop(): void { if (can('mic')) native('mic.stop'); if (this.stopWeb) { this.stopWeb(); audioUse('playback'); } this.stopWeb = null; this.state = 'off'; this.changed(); }
 }
 
-/** Hands a file to the person: share sheet in the app, download in a browser. */
+/** Hands a file to the person: the system's own save or share screen in the app, a download in a browser. */
 export async function saveFile(name: string, data: Uint8Array): Promise<boolean> {
-  if (isNative) { native('share', { name, data: toB64(data) }); return true; }
+  if (can('save')) { native('share', { name, data: toB64(data) }); return true; }
   const claude = (window as unknown as { claude?: { use(n: string): Promise<{ save(o: unknown): Promise<unknown> } | null> } }).claude;
   if (claude) {
     try { const d = await claude.use('downloads'); if (!d) return false; await d.save({ filename: name, data: new Blob([data as BlobPart], { type: 'audio/midi' }) }); return true; } catch { return false; }

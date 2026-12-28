@@ -118,8 +118,10 @@ export class FallView {
       if (lo > hi) { lo = 48; hi = 83; }
       // Whole octaves from C to B where possible, never less than what fills the screen with real-size keys.
       lo = Math.max(21, lo - 2); hi = Math.min(108, hi + 2);
-      while (lo > 21 && lo % 12 !== 0) lo--;
-      while (hi < 108 && hi % 12 !== 11) hi++;
+      // A phone stops at the nearest C or F below and E or B above, so its keys stay wider.
+      const tight = this.w < 600;
+      while (lo > 21 && lo % 12 !== 0 && !(tight && lo % 12 === 5)) lo--;
+      while (hi < 108 && hi % 12 !== 11 && !(tight && hi % 12 === 4)) hi++;
       const min = Math.min(52, Math.max(21, Math.floor(this.w / 44)));
       const whites = () => { let c = 0; for (let p = lo; p <= hi; p++) if (!isBlack(p)) c++; return c; };
       for (let up = (lo + hi) / 2 < 62; whites() < min && (lo > 21 || hi < 108); up = !up) { if (up && hi < 108) hi = Math.min(108, hi + 12); else if (lo > 21) lo = Math.max(21, lo - 12); else hi = Math.min(108, hi + 12); if (hi === 107) hi = 108; }

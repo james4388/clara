@@ -1,0 +1,303 @@
+package com.james4388.clara;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.provider.Settings;
+import android.util.Base64;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Shows the app's page and carries messages between it and the phone. The messages are listed in
+ * docs/shell.md and are the same ones the iPad shell speaks.
+ */
+public final class MainActivity extends Activity {
+    // A secure address that never leaves the phone: every request to it is answered from the app's own files.
+    private static final String HOST = "appassets.androidplatform.net", HOME = "https://" + HOST + "/index.html";
+    private static final int ASK_MIC = 1, ASK_BLUETOOTH = 2, PICK = 3, SAVE = 4, TURN_ON = 5;
+    private static final int BIGGEST_FILE = 30 << 20;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private FrameLayout frame;
+    private WebView web;
+    private MidiPort midi;
+    private MicBox mic;
+    private PianoPicker picker;
+    private boolean ready, micPaused;
+    private ValueCallback<Uri[]> picking;
+    private byte[] saving;
+    private final List<JSONObject> waiting = new ArrayList<JSONObject>();
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        frame = new FrameLayout(this);
+        web = new WebView(this);
+        frame.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(frame);
+        getWindow().setDecorFitsSystemWindows(false);
+        frame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(i.left, i.top, i.right, i.bottom);
+                return WindowInsets.CONSUMED;
+            }
+        });
+        look(true);
+        fill();
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setAllowFileAccess(false);
+        s.setTextZoom(100);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHapticFeedbackEnabled(false);
+        web.addJavascriptInterface(new Bridge(), "claraShell");
+        web.setWebViewClient(new Pages());
+        web.setWebChromeClient(new Chooser());
+
+        midi = new MidiPort(this, new MidiPort.Out() {
+            @Override public void event(int status, int d1, int d2, double ago) {
+                send(put(put(message("midi"), "d", new JSONArray().put(status).put(d1).put(d2)), "ago", ago));
+            }
+            @Override public void sources(List<String> names) { send(put(message("devices"), "inputs", new JSONArray(names))); }
+        });
+        mic = new MicBox(this, new MicBox.Out() {
+            @Override public void sound(int rate, String pcm) { send(put(put(message("mic"), "rate", rate), "pcm", pcm)); }
+            @Override public void failed(final String why) { main.post(new Runnable() { @Override public void run() { mic.stop(); micState("failed", why); } }); }
+        });
+        getSystemService(AudioManager.class).registerAudioDeviceCallback(new AudioDeviceCallback() {
+            @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { if (mic.running()) micState("on", ""); }
+            @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { if (mic.running()) micState("on", ""); }
+        }, main);
+
+        web.loadUrl(HOME);
+        if (state == null) open(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); open(intent); }
+    @Override protected void onStart() { super.onStart(); web.onResume(); if (micPaused) { micPaused = false; mic.start(); } midi.reconnect(); }
+    @Override protected void onStop() { if (mic.running()) { micPaused = true; mic.stop(); } web.onPause(); super.onStop(); }
+    @Override protected void onDestroy() { if (picker != null) picker.close(); mic.stop(); midi.close(); frame.removeAllViews(); web.destroy(); web = null; super.onDestroy(); }
+    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) fill(); }
+    @SuppressWarnings("deprecation") @Override public void onBackPressed() { if (ready) send(message("back")); else super.onBackPressed(); }
+
+    /** The whole screen for the music. A swipe from the edge brings the bars back for a moment. */
+    private void fill() {
+        WindowInsetsController c = getWindow().getInsetsController();
+        if (c == null) return;
+        c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        c.hide(WindowInsets.Type.systemBars());
+    }
+    private void look(boolean dark) {
+        int color = Color.parseColor(dark ? "#1d1722" : "#fbf8f1");
+        frame.setBackgroundColor(color);
+        web.setBackgroundColor(color);
+        WindowInsetsController c = getWindow().getInsetsController();
+        int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        if (c != null) c.setSystemBarsAppearance(dark ? 0 : light, light);
+    }
+
+    // ---- page to phone
+
+    private final class Bridge {
+        /** What this shell does itself. The page makes the sound on Android. */
+        @JavascriptInterface public String abilities() { return "midi mic save"; }
+        @JavascriptInterface public void post(final String json) {
+            main.post(new Runnable() { @Override public void run() { if (web != null) try { take(new JSONObject(json)); } catch (JSONException e) { /* not one of ours */ } } });
+        }
+    }
+
+    void take(JSONObject m) throws JSONException {
+        switch (m.optString("cmd")) {
+            case "hello":
+                ready = true;
+                send(put(put(message("hello"), "version", "0.1"), "device", android.os.Build.MODEL));
+                midi.start();
+                for (JSONObject w : waiting) send(w);
+                waiting.clear();
+                break;
+            case "bluetooth": bluetooth(); break;
+            case "midi.out": {
+                JSONArray a = m.getJSONArray("bytes");
+                byte[] b = new byte[a.length()];
+                for (int i = 0; i < b.length; i++) b[i] = (byte) a.getInt(i);
+                midi.send(b);
+                break;
+            }
+            case "mic.start":
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) listen();
+                else requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, ASK_MIC);
+                break;
+            case "mic.stop": micPaused = false; mic.stop(); micState("off", ""); break;
+            case "share": save(m.getString("name"), Base64.decode(m.getString("data"), Base64.DEFAULT)); break;
+            case "awake":
+                if (m.optBoolean("on")) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                break;
+            case "look": look(m.optBoolean("dark")); break;
+            case "leave": moveTaskToBack(true); break;
+            default: // a newer page may ask for things this shell does not know
+        }
+    }
+
+    private void listen() { mic.start(); micState("on", ""); }
+    private void micState(String state, String why) { send(put(put(put(message("micState"), "state", state), "headphones", mic.headphones()), "error", why)); }
+
+    private void bluetooth() {
+        String[] needs = { Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT };
+        for (String p : needs) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) { requestPermissions(needs, ASK_BLUETOOTH); return; }
+        BluetoothAdapter adapter = MidiPort.adapter(this);
+        if (adapter == null) { Toast.makeText(this, "This device has no Bluetooth.", Toast.LENGTH_LONG).show(); return; }
+        if (!adapter.isEnabled()) { startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), TURN_ON); return; }
+        if (picker != null) picker.close();
+        picker = new PianoPicker(this, midi, adapter);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        boolean yes = answers.length > 0;
+        for (int a : answers) yes &= a == PackageManager.PERMISSION_GRANTED;
+        if (code == ASK_MIC) { if (yes) listen(); else if (answers.length > 0) micState("denied", ""); else micState("off", ""); }
+        if (code == ASK_BLUETOOTH && answers.length > 0) {
+            if (yes) bluetooth();
+            else new AlertDialog.Builder(this).setTitle("Nearby devices").setMessage("Clara needs this permission to find a Bluetooth piano. A cable works without it.")
+                .setNegativeButton("Not now", null)
+                .setPositiveButton("Open settings", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int which) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); } }).show();
+        }
+    }
+
+    // ---- phone to page, from any thread
+
+    private static JSONObject message(String type) { return put(new JSONObject(), "type", type); }
+    private static JSONObject put(JSONObject o, String key, Object value) { try { return o.put(key, value); } catch (JSONException e) { throw new IllegalArgumentException(e); } }
+    void send(final JSONObject m) {
+        main.post(new Runnable() { @Override public void run() { if (web != null && ready) web.evaluateJavascript("window.claraNative&&claraNative(" + m + ")", null); } });
+    }
+
+    // ---- files
+
+    private void open(Intent intent) {
+        if (intent == null) return;
+        Uri uri = null;
+        if (Intent.ACTION_VIEW.equals(intent.getAction())) uri = intent.getData();
+        else if (Intent.ACTION_SEND.equals(intent.getAction())) uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (uri == null || !"content".equals(uri.getScheme())) return;
+        final Uri from = uri;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final JSONObject m = put(put(message("open"), "name", nameOf(from)), "data", Base64.encodeToString(read(from), Base64.NO_WRAP));
+                    main.post(new Runnable() { @Override public void run() { if (ready) send(m); else waiting.add(m); } });
+                } catch (final IOException | RuntimeException e) { main.post(new Runnable() { @Override public void run() { Toast.makeText(MainActivity.this, "That file could not be opened.", Toast.LENGTH_LONG).show(); } }); }
+            }
+        }).start();
+    }
+    private byte[] read(Uri uri) throws IOException {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("nothing there");
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            for (int n; (n = in.read(b)) > 0; ) { all.write(b, 0, n); if (all.size() > BIGGEST_FILE) throw new IOException("too big"); }
+            return all.toByteArray();
+        }
+    }
+    private String nameOf(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (RuntimeException e) { /* some apps do not say */ }
+        return "Song.mid";
+    }
+
+    private void save(String name, byte[] data) {
+        saving = data;
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/midi").putExtra(Intent.EXTRA_TITLE, name);
+        try { startActivityForResult(i, SAVE); } catch (ActivityNotFoundException e) { saving = null; Toast.makeText(this, "This device has no place to save files.", Toast.LENGTH_LONG).show(); }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == PICK && picking != null) {
+            Uri[] got = null;
+            if (result == RESULT_OK && data != null) {
+                ClipData many = data.getClipData();
+                if (many != null) { got = new Uri[many.getItemCount()]; for (int i = 0; i < got.length; i++) got[i] = many.getItemAt(i).getUri(); }
+                else if (data.getData() != null) got = new Uri[] { data.getData() };
+            }
+            picking.onReceiveValue(got);
+            picking = null;
+        } else if (code == SAVE) {
+            byte[] b = saving;
+            saving = null;
+            if (result != RESULT_OK || data == null || data.getData() == null || b == null) return;
+            String said = "Saved.";
+            try (OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) { if (out == null) throw new IOException(); out.write(b); } catch (IOException | RuntimeException e) { said = "Saving did not work."; }
+            Toast.makeText(this, said, Toast.LENGTH_SHORT).show();
+        } else if (code == TURN_ON && result == RESULT_OK) bluetooth();
+    }
+
+    // ---- the page itself
+
+    private final class Pages extends WebViewClient {
+        @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            String path = r.getUrl().getPath();
+            if (HOST.equals(r.getUrl().getHost()) && "/index.html".equals(path)) try { return new WebResourceResponse("text/html", "utf-8", getAssets().open("clara.html")); } catch (IOException e) { /* answered below */ }
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not here", Collections.<String, String>emptyMap(), new ByteArrayInputStream(new byte[0]));
+        }
+        @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !HOME.equals(r.getUrl().toString()); }
+        /** Android may take the page's memory back while the app is away. Starting over beats a blank screen. */
+        @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { ready = false; recreate(); return true; }
+    }
+    private final class Chooser extends WebChromeClient {
+        @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> answer, FileChooserParams p) {
+            if (picking != null) picking.onReceiveValue(null);
+            picking = answer;
+            // Many apps give MIDI files no proper type, so everything is shown and the page checks what it gets.
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            try { startActivityForResult(i, PICK); } catch (ActivityNotFoundException e) { picking = null; return false; }
+            return true;
+        }
+    }
+}

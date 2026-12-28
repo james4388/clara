@@ -1,6 +1,6 @@
-import { audioUse, fromB64, isNative, native } from './platform.ts';
+import { audioUse, can, fromB64, native } from './platform.ts';
 
-/** The app's own piano. Web Audio in a browser, the shell's sampler inside the iPad app. */
+/** The app's own piano. Web Audio in a browser, the shell's sampler where it has one (iPad). */
 export interface Sound {
   /** `at` is performance.now() time. durMs 0 = until noteOff. */
   play(pitch: number, vel: number, at: number, durMs: number): void;
@@ -103,4 +103,4 @@ class NativePiano implements Sound {
   setPedal(down: boolean): void { native('sound.pedal', { down }); }
 }
 
-export const makeSound = (samples: Record<string, string>): Sound => (isNative ? new NativePiano(samples) : new WebPiano(samples));
+export const makeSound = (samples: Record<string, string>): Sound => (can('sound') ? new NativePiano(samples) : new WebPiano(samples));
