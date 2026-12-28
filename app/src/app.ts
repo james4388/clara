@@ -2,6 +2,7 @@
 import { Listener } from '../../engine/src/index.ts';
 import { MidiLink, Mic, native, isNative } from './platform.ts';
 import type { KeyInput } from './platform.ts';
+import { PianoOut } from './piano.ts';
 import { audioContext, makeSound } from './sound.ts';
 import type { Sound } from './sound.ts';
 import { loadSettings, saveSettings } from './store.ts';
@@ -25,6 +26,33 @@ const changed = () => watchers.forEach(f => f());
 export const midi = new MidiLink({
   on: (p, v, t) => input.to?.on(p, v, t), off: (p, t) => input.to?.off(p, t), pedal: (d, t) => input.to?.pedal(d, t),
 }, changed);
+
+const piano = new PianoOut(b => midi.send(b));
+midi.ignore = (s, a, b) => piano.isEcho(s, a, b);
+/**
+ * Every note the app plays, on the connected piano or on this device, never both.
+ * Clicks stay on the device: a piano has no sound for them.
+ */
+export const voice = {
+  get onPiano() { return settings.speakThroughPiano && midi.playable; },
+  /** `ringMs` is the length with the pedal, for when no pedal is sent. */
+  play(pitch: number, vel: number, at: number, durMs: number, ringMs = durMs, pedalled = false) { if (this.onPiano) piano.play(pitch, vel, at, pedalled ? durMs : ringMs); else sound.play(pitch, vel, at, ringMs); },
+  off(pitch: number) { piano.off(pitch); sound.off(pitch); },
+  pedal(down: boolean, at: number) { if (this.onPiano) piano.pedal(down, at); },
+  /** The music jumps: end what sounds on the piano. */
+  cut() { piano.cut(); },
+  finish() { piano.finish(); },
+  quiet() { piano.stop(); sound.quiet(); },
+  through(on: boolean) { this.quiet(); settings.speakThroughPiano = on; settings.pianoAsked = true; keepSettings(); changed(); },
+};
+let wasPlayable = false;
+watchers.add(() => {
+  if (wasPlayable && !midi.playable) piano.lost();
+  // It may still hold notes from when it went away.
+  if (!wasPlayable && midi.playable && settings.speakThroughPiano) midi.send([0xb0, 64, 0, 0xb0, 123, 0]);
+  wasPlayable = midi.playable;
+});
+addEventListener('pagehide', () => piano.stop());
 
 let listener: Listener | null = null, rate = 0;
 export const hearing = {

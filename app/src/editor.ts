@@ -1,7 +1,7 @@
 /** Note editor: time runs left to right, pitch goes up. */
 import { Editor, PracticeSession, autoFinger, buildBars, noteLabel, pedalSpans, songKeys, keyAt, writeMidi } from '../../engine/src/index.ts';
 import type { Hand, Note, Song } from '../../engine/src/index.ts';
-import { input, onTheme, palette, sound } from './app.ts';
+import { input, onTheme, palette, sound, voice } from './app.ts';
 import { h, icon, segmented, toast } from './dom.ts';
 import { FONT, isBlack } from './fall.ts';
 import type { EditorGuide } from './extras.ts';
@@ -84,7 +84,7 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
       h('div.grp', h('small', 'Length'), b('Shorter', () => ed.resize(sel, -grid, ppq / 16)), b('Longer', () => ed.resize(sel, grid))),
       h('div.grp', b('Snap to grid', () => ed.quantize(sel, grid)), b('Delete', () => { ed.remove(sel); sel.clear(); }, 'trash', 'danger'), b('Done', () => sel.clear())), snap);
   }
-  const hear = (n: { pitch: number; vel?: number }) => { sound.unlock(); sound.play(n.pitch, n.vel ?? 80, performance.now(), 350); };
+  const hear = (n: { pitch: number; vel?: number }) => { sound.unlock(); voice.play(n.pitch, n.vel ?? 80, performance.now(), 350); };
 
   // ---- drawing
   let box: { x: number; y: number; x2: number; y2: number } | null = null, ghost: { dt: number; dp: number } | null = null;
@@ -211,11 +211,11 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
     if (session) { stopPlay(); if (from === undefined) return; }
     until = to;
     session = new PracticeSession(song, { mode: 'watch' }); const first = from ?? (sel.size ? Math.min(...song.notes.filter(n => sel.has(n.id)).map(n => n.start)) : Math.max(0, T(KEYW + 4))); session.seek(first);
-    session.on(e => { if (e.type === 'sound') sound.play(e.note.pitch, e.note.vel, e.at, e.ringMs); else if (e.type === 'ended') stopPlay(); });
+    session.on(e => { if (e.type === 'sound') voice.play(e.note.pitch, e.note.vel, e.at, e.durMs, e.ringMs); else if (e.type === 'ended') stopPlay(); });
     session.play(performance.now()); playBtn.replaceChildren(icon('pause'));
     const step = () => { if (!session) return; session.advance(performance.now()); if (session && session.tick >= until) stopPlay(); if (!session) return; const x = X(session.tick); if (x > W * 0.8) x0 += (x - W * 0.3); draw(); raf = requestAnimationFrame(step); }; step();
   }
-  function stopPlay() { session = null; cancelAnimationFrame(raf); sound.quiet(); playBtn.replaceChildren(icon('play')); draw(); }
+  function stopPlay() { session = null; cancelAnimationFrame(raf); voice.quiet(); playBtn.replaceChildren(icon('play')); draw(); }
 
   const onKey = (e: KeyboardEvent) => {
     if ((e.target as Element).closest('input,select')) return; const mod = e.metaKey || e.ctrlKey; let used = true;
@@ -227,7 +227,8 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
   addEventListener('keydown', onKey);
   const ro = new ResizeObserver(() => draw()); ro.observe(canvas);
   const off = onTheme(draw);
-  input.to = { on: (p, v) => { hear({ pitch: p, vel: v }); }, off: () => {}, pedal: () => {} };
+  // Keys on the piano sound there already, so nothing answers them here.
+  input.to = { on: () => {}, off: () => {}, pedal: () => {} };
   if (!song.notes.some(n => n.finger)) autoFinger(song);
   { const near = song.notes.filter(n => n.hand && n.start >= startTick - ppq * 2 && n.start < startTick + ppq * 12), mid = near.length ? near.reduce((a, n) => a + n.pitch, 0) / near.length : 60; x0 = Math.max(0, startTick * sx - 60); requestAnimationFrame(() => { const r = canvas.getBoundingClientRect(); y0 = (108 - mid) * sy - r.height / 2; draw(); }); }
   guide?.start({

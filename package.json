@@ -6,7 +6,7 @@
   "description": "Piano practice app for iPad with a reusable practice engine",
   "scripts": {
     "check": "tsc -p tsconfig.json",
-    "test": "node --test \"engine/test/*.test.ts\" \"scan/test/*.test.ts\"",
+    "test": "node --test \"engine/test/*.test.ts\" \"app/test/*.test.ts\" \"scan/test/*.test.ts\"",
     "build": "node tools/build.mjs",
     "serve": "node tools/serve.mjs"
   },

@@ -109,7 +109,7 @@ public final class MainActivity extends Activity {
             @Override public void event(int status, int d1, int d2, double ago) {
                 send(put(put(message("midi"), "d", new JSONArray().put(status).put(d1).put(d2)), "ago", ago));
             }
-            @Override public void sources(List<String> names) { send(put(message("devices"), "inputs", new JSONArray(names))); }
+            @Override public void sources(List<String> names, int outs) { send(put(put(message("devices"), "inputs", new JSONArray(names)), "outs", outs)); }
         });
         mic = new MicBox(this, new MicBox.Out() {
             @Override public void sound(int rate, String pcm) { send(put(put(message("mic"), "rate", rate), "pcm", pcm)); }

@@ -4,11 +4,13 @@ import Foundation
 /// Every connected piano, by Bluetooth, USB or network. New ones are picked up as they appear.
 final class MidiPort {
     var onEvent: ((_ status: UInt8, _ d1: UInt8, _ d2: UInt8, _ agoMs: Double) -> Void)?
-    var onSources: (([String]) -> Void)?
+    /// The pianos heard from, and how many of them can be played by the app.
+    var onSources: ((_ names: [String], _ outs: Int) -> Void)?
     private var client = MIDIClientRef()
     private var input = MIDIPortRef()
     private var output = MIDIPortRef()
     private var joined = Set<MIDIEndpointRef>()
+    private var targets: [MIDIEndpointRef] = []
     private var started = false
 
     func start() {
@@ -26,6 +28,7 @@ final class MidiPort {
     func rescan() {
         var names: [String] = []
         var now = Set<MIDIEndpointRef>()
+        var pianos = Set<MIDIDeviceRef>()
         for i in 0..<MIDIGetNumberOfSources() {
             let source = MIDIGetSource(i)
             guard source != 0, text(source, kMIDIPropertyDisplayName) != nil else { continue }
@@ -37,24 +40,63 @@ final class MidiPort {
             if name.hasPrefix("Session ") || name.hasPrefix("Network Session") { continue }
             if !joined.contains(source) { MIDIPortConnectSource(input, source, nil) }
             now.insert(source)
+            if let piano = owner(of: source) { pianos.insert(piano) }
             names.append(name)
         }
         joined = now
-        onSources?(names)
+        // Play only on the pianos heard from, and on one way in of each. Other apps can offer an instrument too, and a
+        // piano with two ways in would strike every note twice.
+        targets = []
+        for i in 0..<MIDIGetNumberOfDestinations() {
+            let target = MIDIGetDestination(i)
+            guard target != 0, let piano = owner(of: target), pianos.contains(piano) else { continue }
+            pianos.remove(piano)
+            targets.append(target)
+        }
+        if targets.isEmpty {
+            // Ways in and out that are not listed under one device: go by the name.
+            for i in 0..<MIDIGetNumberOfDestinations() {
+                let target = MIDIGetDestination(i)
+                guard target != 0, let name = text(target, kMIDIPropertyDisplayName), names.contains(name) else { continue }
+                targets.append(target)
+                break
+            }
+        }
+        onSources?(names, targets.count)
     }
 
+    private func owner(of endpoint: MIDIEndpointRef) -> MIDIDeviceRef? {
+        var entity = MIDIEntityRef()
+        guard MIDIEndpointGetEntity(endpoint, &entity) == noErr else { return nil }
+        var device = MIDIDeviceRef()
+        guard MIDIEntityGetDevice(entity, &device) == noErr else { return nil }
+        return device
+    }
+
+    /// One or more messages for the pianos, each a status and its one or two values.
     func send(_ bytes: [UInt8]) {
-        guard bytes.count >= 2 else { return }
-        // Built in steps: one long expression can defeat the compiler's type checker.
-        var word: UInt32 = 0x2000_0000
-        word |= UInt32(bytes[0]) << 16
-        word |= UInt32(bytes[1]) << 8
-        if bytes.count > 2 { word |= UInt32(bytes[2]) }
+        var words: [UInt32] = []
+        var i = 0
+        while i < bytes.count {
+            let status = bytes[i]
+            let kind = status & 0xf0
+            let length = kind == 0xc0 || kind == 0xd0 ? 2 : 3
+            guard status >= 0x80, status < 0xf0, i + length <= bytes.count else { break }
+            // Built in steps: one long expression can defeat the compiler's type checker.
+            var word: UInt32 = 0x2000_0000
+            word |= UInt32(status) << 16
+            word |= UInt32(bytes[i + 1]) << 8
+            if length == 3 { word |= UInt32(bytes[i + 2]) }
+            words.append(word)
+            i += length
+        }
+        // A packet holds 64 words. The page sends at most 30 at a time.
+        guard !words.isEmpty, words.count <= 64 else { return }
         var list = MIDIEventList()
         withUnsafeMutablePointer(to: &list) { events in
             let packet = MIDIEventListInit(events, ._1_0)
-            _ = MIDIEventListAdd(events, MemoryLayout<MIDIEventList>.size, packet, 0, 1, &word)
-            for i in 0..<MIDIGetNumberOfDestinations() { MIDISendEventList(output, MIDIGetDestination(i), events) }
+            _ = MIDIEventListAdd(events, MemoryLayout<MIDIEventList>.size, packet, 0, words.count, words)
+            for target in targets { MIDISendEventList(output, target, events) }
         }
     }
 

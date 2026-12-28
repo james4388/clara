@@ -6,7 +6,8 @@
 export type NativeMsg =
   | { type: 'hello'; version: string; device: string }
   | { type: 'midi'; d: [number, number, number]; ago: number }
-  | { type: 'devices'; inputs: string[] }
+  /** `outs`: how many of them can be played by the app. */
+  | { type: 'devices'; inputs: string[]; outs?: number }
   | { type: 'mic'; rate: number; pcm: string }
   | { type: 'micState'; state: 'on' | 'off' | 'denied' | 'failed'; headphones: boolean; error?: string }
   | { type: 'open'; name: string; data: string }
@@ -39,6 +40,10 @@ export interface KeyInput { on(pitch: number, vel: number, at: number): void; of
 
 export class MidiLink {
   names: string[] = [];
+  /** A piano is there that the app can play. */
+  playable = false;
+  /** Messages to leave out, set by whoever plays on the piano. */
+  ignore: (status: number, d1: number, d2: number) => boolean = () => false;
   supported = can('midi') || 'requestMIDIAccess' in navigator;
   private readonly to: KeyInput;
   private readonly changed: () => void;
@@ -49,21 +54,23 @@ export class MidiLink {
     this.changed = changed;
     onNative(m => {
       if (m.type === 'midi') this.receive(m.d, performance.now() - m.ago);
-      else if (m.type === 'devices') { this.names = m.inputs; changed(); }
+      else if (m.type === 'devices') { this.names = m.inputs; this.playable = (m.outs ?? m.inputs.length) > 0; changed(); }
     });
   }
   /** Shows the pairing screen in the app, or asks the browser for access. */
   async connect(): Promise<void> {
     if (can('midi')) { native('bluetooth'); return; }
     if (!this.supported) return;
-    const acc = await (navigator as unknown as { requestMIDIAccess(): Promise<{ inputs: Map<string, { name: string; onmidimessage: unknown }>; outputs: Map<string, { send(d: number[]): void }>; onstatechange: unknown }> }).requestMIDIAccess();
+    const acc = await (navigator as unknown as { requestMIDIAccess(): Promise<{ inputs: Map<string, { name: string; onmidimessage: unknown }>; outputs: Map<string, { name: string; send(d: number[]): void }>; onstatechange: unknown }> }).requestMIDIAccess();
     const scan = () => {
       this.names = [];
       for (const i of acc.inputs.values()) {
         this.names.push(i.name);
         i.onmidimessage = (e: { data: Uint8Array; timeStamp: number }) => this.receive([e.data[0], e.data[1] ?? 0, e.data[2] ?? 0], e.timeStamp || performance.now());
       }
-      this.outs = [...acc.outputs.values()];
+      // Only the pianos heard from, not a computer's own synthesizer.
+      this.outs = [...acc.outputs.values()].filter(o => this.names.includes(o.name));
+      this.playable = this.outs.length > 0;
       this.changed();
     };
     acc.onstatechange = scan;
@@ -71,6 +78,7 @@ export class MidiLink {
   }
   private receive(d: ArrayLike<number>, at: number) {
     const kind = d[0] & 0xf0;
+    if (this.ignore(d[0], d[1], d[2])) return;
     if (kind === 0x90 && d[2] > 0) this.to.on(d[1], d[2], at);
     else if (kind === 0x80 || kind === 0x90) this.to.off(d[1], at);
     else if (kind === 0xb0 && d[1] === 64) this.to.pedal(d[2] >= 64, at);

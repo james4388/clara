@@ -33,8 +33,11 @@ import java.util.Set;
 final class MidiPort {
     interface Out {
         void event(int status, int d1, int d2, double agoMs);
-        void sources(List<String> names);
+        /** `outs`: how many of them can be played by the app. */
+        void sources(List<String> names, int outs);
     }
+    /** Pedal up, all notes off. */
+    private static final byte[] QUIET = { (byte) 0xb0, 64, 0, (byte) 0xb0, 123, 0 };
     interface Done { void done(boolean ok); }
 
     private static final class Link {
@@ -207,11 +210,13 @@ final class MidiPort {
 
     private void publish() {
         List<String> names = new ArrayList<String>();
-        for (Link link : links.values()) if (link.device != null) names.add(link.name);
-        out.sources(names);
+        int outs = 0;
+        for (Link link : links.values()) if (link.device != null) { names.add(link.name); if (link.to != null) outs++; }
+        out.sources(names, outs);
     }
     private void shut(Link link) {
         for (MidiOutputPort port : link.from) try { port.close(); } catch (IOException e) { /* gone already */ }
+        if (link.to != null) try { link.to.send(QUIET, 0, QUIET.length); } catch (IOException e) { /* gone already */ }
         if (link.to != null) try { link.to.close(); } catch (IOException e) { /* gone already */ }
         if (link.device != null) close(link.device);
     }

@@ -1,7 +1,7 @@
 import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songTimes, writeMidi, Recorder } from '../../engine/src/index.ts';
 import type { Song } from '../../engine/src/index.ts';
-import { DATA, hearing, input, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
-import { h, icon, sheetPanel, toast } from './dom.ts';
+import { DATA, voice, hearing, input, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
+import { h, icon, segmented, sheetPanel, toast } from './dom.ts';
 import type { ScanPart } from './extras.ts';
 import { DEVICE, can, fromB64 } from './platform.ts';
 import { BUILT_INS } from './songs.ts';
@@ -112,6 +112,21 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
 }
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
+/** Where songs sound, once there is a piano that can play them. */
+export function soundChoice(): HTMLElement {
+  return h('div.row.col', h('span', 'Songs play on'), segmented<'piano' | 'here'>('Songs play on', [['piano', 'Your piano'], ['here', DEVICE === 'computer' ? 'This computer' : `This ${DEVICE}`]], settings.speakThroughPiano ? 'piano' : 'here', v => { voice.through(v === 'piano'); }),
+    h('small', `On your piano, its own volume knob sets how loud. The click stays on this ${DEVICE}.`));
+}
+/** The first time a piano connects, the choice of where songs sound is put in front of them, once. */
+let asking = false;
+onDevices(() => {
+  if (!midi.playable || settings.pianoAsked || settings.speakThroughPiano || asking) return;
+  asking = true; settings.pianoAsked = true; keepSettings();
+  if (document.querySelector('.panel[aria-label="Your piano"]')) return; // it is on show there already
+  if (document.querySelector('.scrim, .play[aria-label=Pause]')) { toast('Songs can play on your piano too. Tap its name at the top.', 6000); return; }
+  connectPanel();
+});
+
 /** How the app hears the piano. */
 export function connectPanel(): void {
   const body = h('div');
@@ -119,7 +134,8 @@ export function connectPanel(): void {
     body.replaceChildren(
       h('section.opt', h('h3', icon('plug'), 'Bluetooth or cable'),
         h('p', midi.names.length ? `Connected: ${midi.names.join(', ')}` : midi.supported ? 'Best for digital pianos: every key is certain, at any speed.' : 'This page cannot reach a MIDI piano. The installed app can.'),
-        midi.supported ? h('button.primary', { onclick: () => { void midi.connect().catch(() => toast('This page cannot reach a MIDI piano. The installed app can.', 4500)); } }, midi.names.length ? 'Connect another' : 'Connect') : null),
+        midi.supported ? h(midi.names.length ? 'button.ghost' : 'button.primary', { onclick: () => { void midi.connect().catch(() => toast('This page cannot reach a MIDI piano. The installed app can.', 4500)); } }, midi.names.length ? 'Connect another' : 'Connect') : null,
+        midi.playable ? soundChoice() : null),
       h('section.opt', h('h3', icon('mic'), 'Listen with the microphone'),
         h('p', mic.state === 'on' ? 'Listening. Play a few notes and watch the meter.' : mic.state === 'denied' ? 'The microphone is not on yet. If you just allowed it, tap again.' + (can('mic') ? ` Otherwise allow it for Clara in your ${DEVICE}'s settings.` : ' If you opened this page inside the Claude app, open it in your browser instead.') : mic.state === 'failed' ? 'No microphone could be opened.' : `For any piano. Put the ${DEVICE} ${DEVICE === 'computer' ? 'near the piano' : 'on the music stand'}. Works best one hand at a time.`),
         mic.state === 'on' ? meter() : null,

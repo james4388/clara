@@ -1,13 +1,13 @@
 import { LessonRunner, PracticeSession, ScoreKeeper, autoFinger, assignParts, autoPedal, chordName, keyAt, planSong, songKeys, suggest, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
 import type { HandChoice, Mode, Note, PartRole, PracticeEvent, Song, Suggestion } from '../../engine/src/index.ts';
-import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, settings, sound, themeChanged } from './app.ts';
+import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, settings, sound, themeChanged, voice } from './app.ts';
 import { h, icon, onShape, segmented, shape, sheetPanel, toast, toggleRow } from './dom.ts';
 import { FallView } from './fall.ts';
 import type { FallOptions } from './fall.ts';
 import { SheetView } from './sheet.ts';
-import { connectPanel } from './library.ts';
+import { connectPanel, soundChoice } from './library.ts';
 import type { OpenSong } from './library.ts';
-import { native, saveFile } from './platform.ts';
+import { DEVICE, native, saveFile } from './platform.ts';
 import { addPractice, loadProgress, putSong, saveProgress } from './store.ts';
 
 const SPEEDS = [0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
@@ -88,15 +88,15 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   function onEvent(e: PracticeEvent) {
     switch (e.type) {
       case 'sound':
-        if (settings.speakThroughPiano && midi.names.length) {
-          const w = Math.max(0, e.at - performance.now());
-          setTimeout(() => midi.send([0x90, e.note.pitch, e.note.vel]), w); setTimeout(() => midi.send([0x80, e.note.pitch, 0]), w + e.durMs);
-        } else sound.play(e.note.pitch, e.note.vel, e.at, e.ringMs);
+        // On the piano itself the player's own notes would be struck twice.
+        if (voice.onPiano && session.isMine(e.note)) break;
+        voice.play(e.note.pitch, e.note.vel, e.at, e.durMs, e.ringMs, session.settings.mode === 'watch');
         setTimeout(() => { if (session.playing) fall.sounding.set(e.note.pitch, { hand: e.note.hand, until: performance.now() + Math.max(90, e.durMs - 25) }); }, Math.max(0, e.at - performance.now()));
         hearing.own(e.note.pitch, Math.max(0, e.at - performance.now()) + 320);
         break;
       case 'click': sound.click(e.at, e.accent); break;
-      case 'pedal': if (settings.speakThroughPiano && midi.names.length) setTimeout(() => midi.send([0xb0, 64, e.down ? 127 : 0]), Math.max(0, e.at - performance.now())); break;
+      // While practising, the pedal is the player's. Clara's notes are held for as long as they would ring.
+      case 'pedal': if (session.settings.mode === 'watch') voice.pedal(e.down, e.at); break;
       case 'result': {
         keeper.add(e.result);
         const v = e.result.verdict, cls = v === 'missed' ? 'missed' : v === 'good' ? 'hit' : v;
@@ -111,10 +111,12 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
         if (!lesson && session.settings.ramp && session.settings.mode !== 'watch') toast(e.clean ? `Clean. Now ${Math.round(e.speed * 100)}%` : 'Once more at this speed', 1500);
         break;
       case 'speed': showState(); break;
-      case 'seek': sheet.update(session.tick, false); break;
-      case 'ended': stopClock(); showState(); if (!lesson && session.settings.mode !== 'watch' && keeper.total) resultsPanel(); break;
+      case 'seek': voice.cut(); pedalNow(); sheet.update(session.tick, false); break;
+      case 'ended': voice.finish(); stopClock(); showState(); if (!lesson && session.settings.mode !== 'watch' && keeper.total) resultsPanel(); break;
     }
   }
+  /** Starting in the middle of a held pedal: the piano has to hold it too. */
+  function pedalNow() { if (session.playing && session.settings.mode === 'watch' && session.pedalAt()) voice.pedal(true, performance.now()); }
   function showLive(v: string) {
     if (session.settings.mode !== 'flow') { live.textContent = keeper.streak >= 5 ? `${keeper.streak} in a row` : ''; live.className = 'live'; return; }
     live.textContent = v === 'good' ? (keeper.streak >= 5 ? `${keeper.streak} in a row` : 'Good') : v === 'early' ? 'Early' : v === 'late' ? 'Late' : 'Missed';
@@ -123,7 +125,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
 
   // ---- keys from piano, microphone or touch
   const take = (p: number, v: number, at: number, touch = false) => {
-    if (touch) { sound.unlock(); sound.play(p, v, performance.now(), 0); }
+    if (touch) { sound.unlock(); voice.play(p, v, performance.now(), 0); }
     const n = session.noteOn(p, v, at);
     const judged = session.playing && session.settings.mode !== 'watch' && !session.countingIn;
     fall.held.set(p, n ? (n.hand as 'R' | 'L') : judged && !chordAlready(p) ? (mic.state === 'on' && !midi.names.length && !touch ? 'free' : 'wrong') : 'free');
@@ -149,7 +151,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     pts.set(e.pointerId, e.clientY);
     const t = touches.get(e.pointerId); if (!t) return;
     const r = c.getBoundingClientRect();
-    if (t.key !== null) { const k = fall.keyAt(e.clientX - r.left, e.clientY - r.top); if (k !== t.key) { release(t.key); sound.off(t.key); t.key = k; if (k !== null) take(k, 80, performance.now(), true); } return; }
+    if (t.key !== null) { const k = fall.keyAt(e.clientX - r.left, e.clientY - r.top); if (k !== t.key) { release(t.key); voice.off(t.key); t.key = k; if (k !== null) take(k, 80, performance.now(), true); } return; }
     if (touches.size === 2) { const s = spread(); if (pinch && s > 40) { settings.zoom = Math.max(0.4, Math.min(3, settings.zoom * (s / pinch))); pinch = s; refreshOpts(); } else pinch = s; t.moved = true; return; }
     const dy = e.clientY - t.y;
     if (Math.abs(dy) > 7 || t.moved) { if (!t.moved && session.playing) stop(); t.moved = true; session.seek(session.tempo.toTick(Math.max(0, t.sec + dy / fall.pps))); }
@@ -157,7 +159,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const up = (e: PointerEvent) => {
     pts.delete(e.pointerId);
     const t = touches.get(e.pointerId); if (!t) return; touches.delete(e.pointerId);
-    if (t.key !== null) { release(t.key); sound.off(t.key); return; }
+    if (t.key !== null) { release(t.key); voice.off(t.key); return; }
     if (t.moved) { keepSettings(); return; }
     const r = c.getBoundingClientRect();
     if (session.playing) { stop(); return; }
@@ -172,15 +174,15 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   function start() {
     if (session.settings.mode !== 'watch' && !midi.names.length && mic.state !== 'on' && !toldConnect) { toldConnect = true; toast('Play on the keys below, or connect your piano at the top.', 4500); }
     if (session.tick >= song.endTick - 1 && !session.settings.loop) newRun();
-    session.play(performance.now()); startedAt = performance.now(); native('awake', { on: true }); showState();
+    session.play(performance.now()); pedalNow(); startedAt = performance.now(); native('awake', { on: true }); showState();
   }
   let toldConnect = false;
   function stopClock() { if (startedAt) { const ms = performance.now() - startedAt; playedMs += ms; addPractice(ms); startedAt = 0; } native('awake', { on: false }); save(); }
-  function stop() { session.pause(); sound.quiet(); if (settings.speakThroughPiano) { midi.send([0xb0, 64, 0]); midi.send([0xb0, 123, 0]); } fall.sounding.clear(); stopClock(); showState(); }
-  function seek(t: number) { sound.quiet(); fall.sounding.clear(); session.seek(t); if (!session.settings.loop && t === 0) newRun(); }
+  function stop() { session.pause(); voice.quiet(); fall.sounding.clear(); stopClock(); showState(); }
+  function seek(t: number) { voice.quiet(); fall.sounding.clear(); session.seek(t); if (!session.settings.loop && t === 0) newRun(); }
   function newRun() { keeper = new ScoreKeeper(session.bars, prog.bars); fall.clearMarks(); sheet.clearMarks(); live.textContent = ''; }
   function set(p: Parameters<PracticeSession['update']>[0]) { session.update(p); showState(); mapDirty = true; save(); }
-  function setMode(m: Mode) { newRun(); sound.quiet(); set({ mode: m }); }
+  function setMode(m: Mode) { newRun(); voice.quiet(); set({ mode: m }); pedalNow(); }
   function speed(v: number) { set({ speed: v }); }
   function stepSpeed(d: number) { const s = session.settings.speed; const next = d > 0 ? SPEEDS.find(x => x > s + 0.001) : [...SPEEDS].reverse().find(x => x < s - 0.001); if (next) speed(next); }
   function toggleLoop() {
@@ -327,11 +329,11 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
       slide('How exact "In time" must be', 90, 300, 10, settings.windowMs, v => { settings.windowMs = v; keepSettings(); session.update({ windowMs: v }); }, v => `${v} ms`),
       slide('Transpose', -6, 6, 1, shift, v => { const d = v - shift; shift = v; if (d) load(transpose(song, d)); }, v => (v > 0 ? '+' : '') + v),
       h('h3', 'Sound'),
+      midi.playable ? soundChoice() : h('i'),
       slide('Volume', 0, 1, 0.05, settings.volume, v => { settings.volume = v; keepSettings(); sound.setVolume(v); }, v => `${Math.round(v * 100)}%`),
       toggleRow('App plays the other hand', s.playOther, v => { toldEcho = true; set({ playOther: v }); }),
-      toggleRow('App also plays my notes', s.playMine, v => set({ playMine: v })),
+      toggleRow('App also plays my notes', s.playMine, v => set({ playMine: v }), midi.playable ? `Only when songs play on this ${DEVICE}` : ''),
       song.notes.some(n => !n.hand) ? toggleRow('Backing instruments', s.playBacking, v => set({ playBacking: v })) : h('i'),
-      midi.names.length ? toggleRow('Sound comes from my piano', settings.speakThroughPiano, v => { settings.speakThroughPiano = v; keepSettings(); }) : h('i'),
       h('h3', 'This song'), ...parts,
       h('button.ghost.wide', { onclick: async () => { const ok = await saveFile(`${song.title.replace(/[^\p{L}\p{N} _-]+/gu, '')}.mid`, writeMidi(song)); if (!ok) toast('Saving a file is not possible here.'); } }, icon('save', 19), 'Save as MIDI, with hands and fingers'),
       h('p.credits', 'Piano sound: Salamander Grand Piano by Alexander Holm, CC BY 3.0. Sheet music drawn with VexFlow (MIT) and the Bravura font (OFL). The songs included are in the public domain.'), credits ?? h('i'),

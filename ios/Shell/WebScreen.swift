@@ -39,7 +39,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
         midi.onEvent = { [weak self] status, d1, d2, ago in
             self?.send(["type": "midi", "d": [Int(status), Int(d1), Int(d2)], "ago": ago])
         }
-        midi.onSources = { [weak self] names in self?.send(["type": "devices", "inputs": names]) }
+        midi.onSources = { [weak self] names, outs in self?.send(["type": "devices", "inputs": names, "outs": outs]) }
         audio.onMic = { [weak self] rate, pcm in self?.send(["type": "mic", "rate": rate, "pcm": pcm.base64EncodedString()]) }
         audio.onMicState = { [weak self] state, headphones, error in
             self?.send(["type": "micState", "state": state, "headphones": headphones, "error": error])
@@ -126,6 +126,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
 
     /// The system may take the page's memory back. Starting over beats a blank screen.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        midi.send([0xb0, 64, 0, 0xb0, 123, 0]) // nothing is left to end the notes
         web.load(URLRequest(url: URL(string: "clara://app/index.html")!))
     }
 }

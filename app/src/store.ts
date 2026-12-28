@@ -14,11 +14,13 @@ export interface AppSettings {
   zoom: number;
   volume: number;
   speakThroughPiano: boolean;
+  /** They were asked where songs should sound. */
+  pianoAsked: boolean;
   chords: boolean;
   micLevel: number;
   windowMs: number;
 }
-export const APP_DEFAULTS: AppSettings = { view: 'fall', theme: 'auto', labels: 'letters', keyLabels: true, fingers: 'auto', pedal: 'auto', range: 'fit', zoom: 1, volume: 0.8, speakThroughPiano: false, chords: false, micLevel: 0.5, windowMs: 180 };
+export const APP_DEFAULTS: AppSettings = { view: 'fall', theme: 'auto', labels: 'letters', keyLabels: true, fingers: 'auto', pedal: 'auto', range: 'fit', zoom: 1, volume: 0.8, speakThroughPiano: false, pianoAsked: false, chords: false, micLevel: 0.5, windowMs: 180 };
 
 const mem = new Map<string, string>();
 const ls = {

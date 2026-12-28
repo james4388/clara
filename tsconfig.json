@@ -6,5 +6,5 @@
     "noUnusedLocals": true, "types": ["node"],
     "paths": { "#scan": ["./scan/ui/index.ts", "./app/src/noscan.ts"] }
   },
-  "include": ["engine/src", "engine/test", "engine/examples", "app/src", "scan/src", "scan/ui", "scan/test"]
+  "include": ["engine/src", "engine/test", "engine/examples", "app/src", "app/test", "scan/src", "scan/ui", "scan/test"]
 }

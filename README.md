@@ -26,7 +26,7 @@ Safari has no access to MIDI pianos. A second one does the same on Android. Both
 
 ```
 npm run check                      # types
-npm test                           # engine and scanning tests
+npm test                           # engine, piano output and scanning tests
 npm run build                      # dist/clara.html, also copied into ios/Shell/Resources
 node tools/build.mjs --playground  # also dist/Clara.swiftpm.zip, for Swift Playground on an iPad
 tools/build-android.sh             # dist/Clara.apk; needs no Android SDK, see the top of the file
@@ -43,9 +43,9 @@ start, permissions, microphone, camera, files and back gesture in Robolectric, a
 photos and 20 clean pages with known notes, the download and the Android reader's Java code on a computer, and the iPad's way of
 reading in WebKit, from the same private address the iPad shell uses.
 
-The Swift shell compiles in Xcode 27 for the simulator.
+On a real iPad (iPadOS 18, Swift Playground) Clara runs and gets the right notes from a Bluetooth piano.
 
-Not tested yet: the package has not been opened in Swift Playground, `android/` has not been opened in Android Studio, and nothing has run on a
-real iPad or phone with a real piano. How long a page takes to scan on a phone or an iPad is not known yet.
+Not tested yet: playing songs on a real piano (tried with a stand-in that keeps count of every key), the microphone in a real room,
+`android/` in Android Studio, and anything on a real Android phone. How long a page takes to scan on a phone or an iPad is not known yet.
 
 Credits and licences: [THIRD_PARTY.md](THIRD_PARTY.md).

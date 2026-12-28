@@ -19,7 +19,7 @@ there as soon as the microphone is on.
 |---|---|---|
 | `hello` | | The page is ready. The shell answers with `hello` and `devices` |
 | `bluetooth` | | Show the list of Bluetooth pianos |
-| `midi.out` | `bytes` | Send to every connected piano |
+| `midi.out` | `bytes`, one or more whole messages, at most 90 bytes | Send to every piano named in `devices`, one way in of each, at once and in one go |
 | `mic.start`, `mic.stop` | | The shell asks for permission when needed and answers with `micState` |
 | `share` | `name`, `data` (base64) | Give a file to the person |
 | `awake` | `on` | Keep the screen on |
@@ -46,7 +46,7 @@ A file input that takes images opens the camera, or the picture list.
 | type | With | Meaning |
 |---|---|---|
 | `hello` | `version`, `device` | |
-| `devices` | `inputs` | Names of the connected pianos |
+| `devices` | `inputs`, `outs` | Names of the connected pianos, and how many of them can be played by the app |
 | `midi` | `d` (three bytes), `ago` (ms) | A key, pedal or other channel message, and how long ago it happened |
 | `mic` | `rate`, `pcm` (base64, 16-bit, one channel) | A block of about 1,000 samples |
 | `micState` | `state` (`on`, `off`, `denied`, `failed`), `headphones`, `error` | |
