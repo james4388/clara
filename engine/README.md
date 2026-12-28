@@ -86,7 +86,7 @@ Measured on music the engine was not tuned on, unless noted.
 | Part | Result |
 |---|---|
 | Hand split with no track information | 92.8% of 185,535 notes in 69 classical pieces. Splitting at middle C gives 82.7% |
-| Suggested pedal | 22 scores with printed pedal marks: 87% of suggested presses fall where one is printed, and 64% of the printed ones are suggested (`tools/eval-pedal.ts`). Of 9 pieces usually played dry, 6 stay dry |
+| Suggested pedal | 22 scores with printed pedal marks: 85% of suggested presses fall where one is printed, and 64% of the printed ones are suggested (`tools/eval-pedal.ts`). Of 9 pieces usually played dry, 6 stay dry |
 | Automatic fingers | Same finger as the printed one 57 to 58% of the time (1,626 printed fingers, 7 scores). Two pianists agree about 60 to 80% of the time in published studies |
 | Notation | 70 real files with no bar that fails to add up. Fast ornaments and loosely played files are simplified |
 | Listener, told what to expect | 95% of notes and 93% of whole chords in slower concert pieces, 78 to 88% of notes in very fast ones |
