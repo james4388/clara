@@ -34,6 +34,14 @@ A free Apple Account signs the app for **7 days**. After that it stops opening u
 stay, because reinstalling over the top keeps them. The paid developer program makes that a year and adds TestFlight, which
 installs without a cable.
 
+**To update later:** connect the iPad, paste this in Terminal with the folder you cloned into, then press **Run** in Xcode.
+```
+git -C ~/projects/clara pull
+```
+Your **Team** choice stays, and so do the songs and progress on the iPad. Do not delete Clara from the iPad first, because that
+does remove them. If the pull stops with a message about `project.pbxproj`, nothing was changed. Paste
+`git -C ~/projects/clara checkout ios/Clara.xcodeproj`, pull again, and choose your Team once more.
+
 ### Without a Mac
 
 This needs iPadOS 18 or later. No Apple developer account and no computer.

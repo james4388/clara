@@ -27,7 +27,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const fall = new FallView(fallOpts(), palette());
   const sheet = new SheetView();
   const live = h('div.live', { 'aria-live': 'off' });
-  const stage = h('div.stage', sheet.el, fall.canvas, live);
+  const showAllBtn = h('button.tog.showall', { type: 'button', hidden: true, onclick: () => fall.showAll() }, 'Show all keys');
+  const stage = h('div.stage', sheet.el, h('div.fallbox', fall.canvas, showAllBtn), live);
 
   // ---- top bar
   const devBtn = h('button.status', { type: 'button', onclick: () => connectPanel() });
@@ -140,36 +141,60 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const release = (p: number) => { fall.held.delete(p); };
   input.to = { on: (p, v, t) => take(p, v, t), off: p => release(p), pedal: down => { fall.foot = { down, at: performance.now() }; } };
 
-  // Touch: keys play, the note area scrubs, a tap on a still note edits it.
-  const touches = new Map<number, { key: number | null; y: number; tick: number; moved: boolean; sec: number }>();
+  // Touch: keys play, one finger on the notes scrubs, two zoom and slide, a tap on a still note edits it.
+  interface Touch { /** Began on the keys, so it plays. */ keys: boolean; key: number | null; x: number; y: number; moved: boolean; /** Was part of a two-finger move, so it does nothing more until it is lifted. */ spent: boolean; sec: number; startY: number; at: number; played: boolean }
+  const touches = new Map<number, Touch>();
   const c = fall.canvas;
-  let pinch = 0;
+  let two: { a: Touch; b: Touch; dx: number; dy: number; mx: number; my: number; zoom: number; zoomX: number; way: '' | 'x' | 'y' } | null = null;
+  const free = () => [...touches.values()].filter(t => !t.keys && !t.spent);
   c.addEventListener('pointerdown', e => {
     c.setPointerCapture(e.pointerId);
     const r = c.getBoundingClientRect(), k = fall.keyAt(e.clientX - r.left, e.clientY - r.top);
-    touches.set(e.pointerId, { key: k, y: e.clientY, tick: session.tick, moved: false, sec: session.sec });
-    if (k !== null) take(k, 80, performance.now(), true);
-    if (touches.size === 2 && [...touches.values()].every(t => t.key === null)) pinch = spread();
+    touches.set(e.pointerId, { keys: k !== null, key: k, x: e.clientX, y: e.clientY, startY: e.clientY, moved: false, spent: false, sec: session.sec, at: performance.now(), played: session.playing });
+    if (k !== null) { take(k, 80, performance.now(), true); return; }
+    fall.touched = true;
+    const [a, b] = free();
+    if (!b || two) return;
+    // The first finger may have begun to scrub before the second one landed.
+    if (a.moved && performance.now() - a.at < 400) { session.seek(session.tempo.toTick(a.sec)); if (a.played && !session.playing) start(); }
+    a.moved = b.moved = true;
+    two = { a, b, dx: Math.abs(a.x - b.x), dy: Math.abs(a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, zoom: settings.zoom, zoomX: fall.zoomX, way: '' };
   });
-  const pts = new Map<number, number>();
-  const spread = () => { const v = [...pts.values()]; return v.length > 1 ? Math.abs(v[0] - v[1]) : 0; };
+  /** What the spread of two fingers says, with a little slack so that a plain slide does not zoom. */
+  const spread = (was: number, is: number) => { const d = is - was, slack = 16; return Math.abs(d) < slack ? 1 : (Math.max(was, 60) + d - Math.sign(d) * slack) / Math.max(was, 60); };
   c.addEventListener('pointermove', e => {
-    pts.set(e.pointerId, e.clientY);
-    const t = touches.get(e.pointerId); if (!t) return;
+    const t = touches.get(e.pointerId); if (!t || t.spent) return;
     const r = c.getBoundingClientRect();
-    if (t.key !== null) { const k = fall.keyAt(e.clientX - r.left, e.clientY - r.top); if (k !== t.key) { release(t.key); voice.off(t.key); t.key = k; if (k !== null) take(k, 80, performance.now(), true); } return; }
-    if (touches.size === 2) { const s = spread(); if (pinch && s > 40) { settings.zoom = Math.max(0.4, Math.min(3, settings.zoom * (s / pinch))); pinch = s; refreshOpts(); } else pinch = s; t.moved = true; return; }
-    const dy = e.clientY - t.y;
-    if (Math.abs(dy) > 7 || t.moved) { if (!t.moved && session.playing) stop(); t.moved = true; session.seek(session.tempo.toTick(Math.max(0, t.sec + dy / fall.pps))); }
+    if (t.keys) { const k = fall.keyAt(e.clientX - r.left, e.clientY - r.top); if (k !== t.key) { if (t.key !== null) { release(t.key); voice.off(t.key); } t.key = k; if (k !== null) take(k, 80, performance.now(), true); } return; }
+    t.x = e.clientX; t.y = e.clientY;
+    if (two) {
+      if (t !== two.a && t !== two.b) return;
+      const { a, b } = two, dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y), mx = (a.x + b.x) / 2;
+      if (!two.way) {
+        const side = Math.max(Math.abs(dx - two.dx), Math.abs(mx - two.mx)), tall = Math.max(Math.abs(dy - two.dy), Math.abs((a.y + b.y) / 2 - two.my));
+        if (Math.max(side, tall) < 12) return;
+        two.way = side >= tall ? 'x' : 'y'; two.mx = mx;
+      }
+      if (two.way === 'x') { fall.sideways(two.zoomX * spread(two.dx, dx), mx - r.left, mx - two.mx); two.mx = mx; }
+      else { settings.zoom = Math.max(0.4, Math.min(3, two.zoom * spread(two.dy, dy))); refreshOpts(); }
+      return;
+    }
+    const dy = e.clientY - t.startY;
+    // A moment's grace, in case a second finger is on its way.
+    if (!t.moved && (Math.abs(dy) <= 7 || (performance.now() - t.at < 90 && Math.abs(dy) < 40))) return;
+    if (!t.moved && session.playing) stop();
+    t.moved = true; session.seek(session.tempo.toTick(Math.max(0, t.sec + dy / fall.pps)));
   });
   const up = (e: PointerEvent) => {
-    pts.delete(e.pointerId);
     const t = touches.get(e.pointerId); if (!t) return; touches.delete(e.pointerId);
-    if (t.key !== null) { release(t.key); voice.off(t.key); return; }
-    if (t.moved) { keepSettings(); return; }
-    const r = c.getBoundingClientRect();
+    fall.touched = [...touches.values()].some(x => !x.keys);
+    if (t.keys) { if (t.key !== null) { release(t.key); voice.off(t.key); } return; }
+    if (two && (t === two.a || t === two.b)) { two.a.spent = two.b.spent = true; two = null; keepSettings(); return; }
+    if (t.moved || t.spent) return;
+    const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, edge = fall.edgeAt(x, y);
+    if (edge !== null) { fall.slideToKey(edge); return; }
     if (session.playing) { stop(); return; }
-    const n = fall.noteAt(e.clientX - r.left, e.clientY - r.top);
+    const n = fall.noteAt(x, y);
     if (n) quickEdit(n); else toggle();
   };
   c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
@@ -334,14 +359,16 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     const roles: [PartRole, string][] = [['R', 'Right hand'], ['L', 'Left hand'], ['split', 'Split by itself'], ['backing', 'Backing'], ['off', 'Silent']];
     const parts = song.parts.map(p => { const sel = h('select', { 'aria-label': `Role of ${p.name || 'track ' + (p.index + 1)}` }, ...roles.map(([v, t]) => { const o = h('option', { value: v }, t); o.selected = v === p.role; return o; })); sel.addEventListener('change', () => { const r = song.parts.map(x => x.role); r[p.index] = sel.value as PartRole; assignParts(song, r); if (sel.value === 'off') song.notes = song.notes.filter(n => n.part !== p.index); autoFinger(song); autoPedal(song); load(song); persist(); }); return h('label.row', h('span', p.name || `Track ${p.track + 1}`, h('small', `${p.noteCount} notes`)), sel); });
     sheetPanel('Settings', [
-      h('h3', 'On the notes'),
+      h('h3', 'Falling notes'),
       choice('Note names', [['off', 'Off'], ['letters', 'C D E'], ['octaves', 'C4 D4'], ['solfege', 'Do Re Mi']], settings.labels, v => { settings.labels = v; keep(); }),
-      choice('Finger hints', [['off', 'Off'], ['file', 'From file'], ['auto', 'All']], settings.fingers, v => { settings.fingers = v; keep(); if (v === 'file' && !song.notes.some(n => n.fingerSource === 'file' || n.fingerSource === 'user')) toast('This file has no fingerings of its own.'); }),
       choice('Pedal hints', [['off', 'Off'], ['file', 'From file'], ['auto', 'All']], settings.pedal, v => { settings.pedal = v; session.update({ suggestedPedal: v === 'auto' }); keep(); if (v === 'file' && song.pedalSource === 'auto') toast('This song has no pedal marks of its own.'); }),
       h('p.note', pedalNote()),
-      toggleRow('Names on the keys', settings.keyLabels, v => { settings.keyLabels = v; keep(); }),
       toggleRow('Chord names', settings.chords, v => { settings.chords = v; keep(); }),
-      choice('Keyboard', [['fit', 'Fit the song'], ['full', 'All 88 keys']], settings.range, v => { settings.range = v; keep(); }),
+      h('h3', 'Keyboard at the bottom'),
+      toggleRow('Key names', settings.keyLabels, v => { settings.keyLabels = v; keep(); }),
+      choice('Finger hints', [['off', 'Off'], ['file', 'From file'], ['auto', 'All']], settings.fingers, v => { settings.fingers = v; keep(); if (v === 'file' && !song.notes.some(n => n.fingerSource === 'file' || n.fingerSource === 'user')) toast('This file has no fingerings of its own.'); }),
+      h('p.note', 'Pinch sideways on the notes to zoom the keys, and slide two fingers to move left and right.'),
+      choice('Keys', [['fit', 'Fit the song'], ['full', 'All 88']], settings.range, v => { settings.range = v; keep(); }),
       choice('Look', [['auto', 'Automatic'], ['ivory', 'Ivory'], ['ebony', 'Ebony']], settings.theme, v => { settings.theme = v; keepSettings(); themeChanged(); }),
       h('h3', 'Practice'),
       choice('Count-in', [['0', 'None'], ['4', '4 beats'], ['8', '8 beats']], String(s.countInBeats) as '0' | '4' | '8', v => set({ countInBeats: Number(v) })),
@@ -372,6 +399,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     if (settings.view !== 'sheet') {
       if (settings.chords && now - lastChord > 90) { lastChord = now; const t = session.tick + 1, k = keyAt(keys, t); fall.chord = chordName(song.notes.filter(n => n.hand && n.start <= t && n.start + n.dur > t).map(n => n.pitch), k.fifths, k.minor); } else if (!settings.chords) fall.chord = '';
       fall.draw(now);
+      if (showAllBtn.hidden !== (fall.zoomX === 1)) showAllBtn.hidden = !showAllBtn.hidden;
     }
     if (settings.view !== 'fall') { sheet.update(session.tick, session.playing); const t = session.tick; sheet.light(session.waiting ? session.expected().map(n => n.id) : song.notes.filter(n => n.hand && n.start <= t + 2 && n.start + n.dur > t + 2).map(n => n.id)); }
     pos.style.transform = `translateX(${mapX(session.tick)}px)`;

@@ -43,6 +43,15 @@ export class FallView {
   selected: number | null = null;
   /** The player's own pedal, once their piano has sent one. */
   foot: { down: boolean; at: number } | null = null;
+  /** Sideways zoom, 1 = the whole keyboard, and the middle of what shows, from 0 (lowest key) to 1 (highest). */
+  zoomX = 1;
+  private mid = 0.5;
+  private slideTo: number | null = null;
+  private maxX = 1;
+  private lastDraw = 0;
+  /** A finger is on the notes, so nothing may slide by itself. */
+  touched = false;
+  private edges: { x: number; y: number; w: number; h: number; pitch: number }[] = [];
   /** Width of the pedal lane at the left, 0 without one. */
   private gut = 0;
   chord = '';
@@ -76,14 +85,15 @@ export class FallView {
   }
   /** The keyboard at rest, drawn once per layout. */
   private board: HTMLCanvasElement | null = null;
+  private readonly boardCanvas = document.createElement('canvas');
   private restBoard(): HTMLCanvasElement {
     if (this.board) return this.board;
-    const { pal, w, keyH, dpr } = this, c = document.createElement('canvas');
+    const { pal, w, keyH, dpr } = this, c = this.boardCanvas;
     c.width = Math.round(w * dpr); c.height = Math.round((keyH + 6) * dpr);
     const g = c.getContext('2d')!; g.scale(dpr, dpr);
     g.fillStyle = pal.black; g.fillRect(0, 0, w, keyH + 6);
     for (const pass of [false, true]) for (const [p, k] of this.keyX) {
-      if (isBlack(p) !== pass) continue;
+      if (isBlack(p) !== pass || k.x > w || k.x + k.w < 0) continue;
       const kh = pass ? keyH * 0.62 : keyH;
       g.beginPath(); g.roundRect(k.x + (pass ? 0 : 0.5), 6 - (pass ? 0 : 4), k.w - (pass ? 0 : 1), kh + (pass ? 0 : 3), [0, 0, pass ? 4 : 6, pass ? 4 : 6]);
       g.fillStyle = pass ? pal.black : pal.white; g.fill();
@@ -115,7 +125,11 @@ export class FallView {
   }
 
   layout(): void {
-    this.board = null; this.caps.clear();
+    this.caps.clear();
+    this.place();
+  }
+  private place(): void {
+    this.board = null;
     if (!this.song || !this.w) return;
     this.gut = this.opts.pedal && this.session.pedals.length ? (this.w < 600 ? 26 : 40) : 0;
     let lo = 21, hi = 108;
@@ -136,14 +150,55 @@ export class FallView {
     if (isBlack(lo)) lo--; if (isBlack(hi)) hi++;
     let whites = 0;
     for (let p = lo; p <= hi; p++) if (!isBlack(p)) whites++;
-    const ww = (this.w - this.gut) / whites, bw = ww * 0.6;
+    this.maxX = Math.max(1, whites / 8); this.zoomX = Math.min(this.maxX, Math.max(1, this.zoomX));
+    const room = this.w - this.gut, all = room * this.zoomX, half = 0.5 / this.zoomX;
+    this.mid = Math.min(1 - half, Math.max(half, this.mid));
+    const ww = all / whites, bw = ww * 0.6;
     this.keyX.clear();
-    let x = this.gut;
+    let x = this.gut - (this.mid * all - room / 2);
     for (let p = lo; p <= hi; p++) {
       if (isBlack(p)) { const off = { 1: -0.58, 3: -0.42, 6: -0.6, 8: -0.5, 10: -0.4 }[p % 12]!; this.keyX.set(p, { x: x + off * bw, w: bw }); }
       else { this.keyX.set(p, { x, w: ww }); x += ww; }
     }
     this.keyH = Math.round(Math.min(this.h * 0.36, Math.max(84, Math.min(190, ww * 4.3))));
+  }
+
+  /** Zooms and slides sideways. `at` is the point on screen that stays under the fingers, `by` how far they moved. */
+  sideways(zoom: number, at: number, by: number): void {
+    const room = this.w - this.gut, z = Math.min(this.maxX, Math.max(1, zoom)), here = this.mid + (at - by - this.gut - room / 2) / (room * this.zoomX);
+    this.slideTo = null; this.zoomX = z < 1.03 ? 1 : z; this.mid = here - (at - this.gut - room / 2) / (room * this.zoomX);
+    this.caps.clear(); this.place();
+  }
+  showAll(): void { this.zoomX = 1; this.slideTo = null; this.layout(); }
+  /** Slides until this key is in the middle. */
+  slideToKey(pitch: number): void { const k = this.keyX.get(pitch); if (k) this.slideTo = this.mid + (k.x + k.w / 2 - this.gut - (this.w - this.gut) / 2) / ((this.w - this.gut) * this.zoomX); }
+  /** The sign at the edge under a point: which key it stands for. */
+  edgeAt(x: number, y: number): number | null { return this.edges.find(e => x >= e.x - 8 && x <= e.x + e.w + 8 && y >= e.y - 8 && y <= e.y + e.h + 8)?.pitch ?? null; }
+  private inView(p: number): boolean { const k = this.keyX.get(p); return !!k && k.x + k.w / 2 > this.gut && k.x + k.w / 2 < this.w; }
+  /** When zoomed in: signs for the next notes that are out of view, and a slide towards them when none of them is in view. */
+  private outside(now: number, sec: number, hit: number): void {
+    const { g, pal, session: s, song, opts } = this, dt = Math.min(0.1, (now - this.lastDraw) / 1000); this.lastDraw = now; this.edges = [];
+    if (this.zoomX === 1) return;
+    if (this.slideTo !== null) {
+      const half = 0.5 / this.zoomX, to = Math.min(1 - half, Math.max(half, this.slideTo)), left = to - this.mid;
+      if (Math.abs(left) < 0.0005) { this.mid = to; this.slideTo = null; } else this.mid += left * (1 - Math.exp(-dt / 0.14));
+      this.place();
+    }
+    const soon: Note[] = [], owed = s.settings.mode === 'watch' ? [] : s.expected(), reach = sec + 1.2 * Math.max(0.3, s.pace);
+    const mine = (n: Note) => s.settings.mode === 'watch' ? n.hand !== null && (s.settings.hands === 'both' || n.hand === s.settings.hands) : s.isMine(n);
+    for (const n of owed) if (n.hand) soon.push(n);
+    for (let i = this.first(sec); i < this.start.length && this.start[i] < reach; i++) { const n = song.notes[i]; if (mine(n) && !soon.includes(n)) soon.push(n); }
+    if (!soon.length) return;
+    if (s.playing && !this.touched && this.slideTo === null && !soon.some(n => this.inView(n.pitch))) this.slideToKey(soon[0].pitch);
+    for (const left of [true, false]) {
+      const n = soon.find(x => { const k = this.keyX.get(x.pitch); return k && !this.inView(x.pitch) && (k.x < this.w / 2) === left; }); if (!n) continue;
+      const key = opts.fifths(n.start), t = noteLabel(n.pitch, opts.labels === 'solfege' ? 'solfege' : 'octaves', key.fifths, key.minor);
+      g.font = `700 15px ${FONT}`; const tw = g.measureText(t).width, bw = tw + 30, bh = 30, x = left ? this.gut + 4 : this.w - bw - 4, y = hit - bh - 10;
+      g.beginPath(); g.roundRect(x, y, bw, bh, 15); g.fillStyle = pal.ground; g.fill(); g.lineWidth = 2; g.strokeStyle = n.hand === 'R' ? pal.R : pal.L; g.stroke();
+      const ax = left ? x + 9 : x + bw - 9, d = left ? 1 : -1, my = y + bh / 2; g.beginPath(); g.moveTo(ax, my); g.lineTo(ax + 7 * d, my - 5.5); g.lineTo(ax + 7 * d, my + 5.5); g.closePath(); g.fillStyle = g.strokeStyle; g.fill();
+      g.fillStyle = pal.ink; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(t, left ? x + 20 : x + 10, my + 0.5);
+      this.edges.push({ x, y, w: bw, h: bh, pitch: n.pitch });
+    }
   }
 
   get hitY() { return this.h - this.keyH - 6; }
@@ -159,7 +214,7 @@ export class FallView {
   /** Which key is under a point, or null above the keyboard. */
   keyAt(x: number, y: number): number | null {
     const top = this.h - this.keyH;
-    if (y < top) return null;
+    if (y < top || x < this.gut) return null;
     for (const pass of [true, false]) for (const [p, k] of this.keyX) if (isBlack(p) === pass && x >= k.x && x < k.x + k.w && (!pass || y < top + this.keyH * 0.62)) return p;
     return null;
   }
@@ -205,7 +260,6 @@ export class FallView {
       for (const y of [a, b]) if (y > 0 && y < hit) g.fillRect(0, y - 1, w, 2);
     }
 
-    if (this.gut) this.pedalLane(sec, hit, pps);
     // Notes.
     const mine = (n: Note) => s.settings.mode === 'watch' ? n.hand !== null && (s.settings.hands === 'both' || n.hand === s.settings.hands) : s.isMine(n);
     const from = this.first(sec - this.longest - 0.05);
@@ -216,6 +270,7 @@ export class FallView {
       this.note(n, i, sec, hit, pps, mine(n), loop ? n.start >= loop.from && n.start < loop.to : true);
     }
 
+    if (this.gut) this.pedalLane(sec, hit, pps);
     // Glow where keys were struck.
     this.flashes = this.flashes.filter(f => now - f.t < 420);
     for (const f of this.flashes) {
@@ -226,8 +281,9 @@ export class FallView {
       g.globalAlpha = (1 - u) * (f.kind === 'missed' ? 0.35 : 0.8); g.fillStyle = gr; g.fillRect(cx - r, hit - r, r * 2, r); g.globalAlpha = 1;
     }
     this.keys(now, sec);
+    this.outside(now, sec, hit);
     if (this.gut) this.pedalFoot(now, sec);
-    if (this.chord) { g.font = '700 26px ' + FONT; g.textAlign = 'right'; g.textBaseline = 'top'; g.fillStyle = pal.ink; g.fillText(this.chord, w - 16, 14); }
+    if (this.chord) { g.font = '700 26px ' + FONT; g.textAlign = 'right'; g.textBaseline = 'top'; g.fillStyle = pal.ink; g.fillText(this.chord, w - 16, this.zoomX > 1 ? 60 : 14); }
     if (s.countInLeft > 0) {
       const bar = s.bars.find(b => b.end > s.tick) ?? s.bars[0], beat = s.tempo.toSec(bar.start + bar.beat) - s.tempo.toSec(bar.start);
       const n = Math.ceil(s.countInLeft / beat - 0.001);
@@ -272,7 +328,7 @@ export class FallView {
   }
 
   private note(n: Note, i: number, sec: number, hit: number, pps: number, mine: boolean, inLoop: boolean): void {
-    const k = this.keyX.get(n.pitch); if (!k) return;
+    const k = this.keyX.get(n.pitch); if (!k || k.x > this.w || k.x + k.w < this.gut) return;
     const { g, pal, opts } = this;
     const black = isBlack(n.pitch), R = n.hand === 'R';
     const pad = black ? 0.5 : Math.min(3, k.w * 0.09), x = k.x + pad, w = k.w - pad * 2;
@@ -290,24 +346,71 @@ export class FallView {
       if (this.start[i] <= sec && mine) { const o = g.globalAlpha; g.globalAlpha = o * 0.16; g.fillStyle = pal.onNote; g.fillRect(x, yt, w, yb - yt); g.globalAlpha = o; }
     }
     if (this.selected === n.id) { g.lineWidth = 3; g.strokeStyle = pal.ink; g.strokeRect(x, yt, w, yb - yt); }
-    // Finger and name sit at the leading edge, which reaches the keys first.
-    const finger = opts.fingers !== 'off' && n.finger && (opts.fingers === 'auto' || n.fingerSource !== 'auto') ? n.finger : 0;
-    let y = Math.min(yb, hit) - 4;
-    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    const ink = st === 'missed' ? pal.wrong : pal.onNote;
-    if (finger) {
-      const fs = Math.min(19, Math.max(10, w * 0.62));
-      const need = fs + 2;
-      {
-        g.font = `800 ${fs}px ${FONT}`;
-        if (yb - yt < need) { g.fillStyle = pal.ink; g.fillText(String(finger), x + w / 2, yt - 3); }
-        else { g.fillStyle = ink; g.fillText(String(finger), x + w / 2, y - 1); y -= fs + 1; }
-      }
+    // The name sits at the leading edge, which reaches the keys first. Fingers are shown on the keys.
+    if (opts.labels !== 'off') {
+      const key = opts.fifths(n.start);
+      this.name(noteLabel(n.pitch, opts.labels, key.fifths, key.minor), x + w / 2, yt, Math.min(yb, hit), w, st === 'missed' ? pal.wrong : pal.onNote, st === 'missed', clip);
     }
-    if (opts.labels !== 'off' && w >= 13) {
-      const key = opts.fifths(n.start), t = noteLabel(n.pitch, opts.labels, key.fifths, key.minor);
-      const fs = Math.min(14, Math.max(8.5, (w / Math.max(1.6, t.length)) * 1.25));
-      if (y - yt >= fs) { g.font = `600 ${fs}px ${FONT}`; g.fillStyle = ink; g.fillText(t, x + w / 2, y - 1); }
+    g.globalAlpha = 1;
+  }
+
+  private readonly wide = new Map<string, number>();
+  /** Width of a name in units of its font size. */
+  private em(t: string): number { let e = this.wide.get(t); if (e === undefined) { this.g.font = `600 20px ${FONT}`; this.wide.set(t, (e = this.g.measureText(t).width / 20)); } return e; }
+  /** Every note gets its name: smaller on a narrow note, on two lines where that reads better, and above a note that is too short for it. */
+  private name(t: string, cx: number, yt: number, yb: number, w: number, ink: string, hollow: boolean, sinking: boolean): void {
+    const { g, pal } = this, room = yb - yt - 4, fit = (x: string) => (w - 1) / this.em(x);
+    let lines = [t], fs = Math.min(14, fit(t));
+    const cut = t.search(/[♯♭𝄪𝄫#\d]/u);
+    if (cut > 0 && w - 1 < 9 * this.em('G' + t.slice(cut))) { const two = [t.slice(0, cut), t.slice(cut)], f = Math.min(12, fit(two[0]), fit(two[1])); if (f > fs + 1 && Math.max(7, f) * 1.95 <= room) { lines = two; fs = f; } }
+    // Capitals are about three quarters of the font size high, so a short note takes more than its height suggests.
+    if (lines.length === 1) fs = Math.min(fs, (yb - yt - 2.5) / 0.74);
+    fs = Math.max(7, fs);
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = `600 ${fs}px ${FONT}`; g.fillStyle = ink;
+    if (lines.length === 1 && fs * 0.74 + 2 <= yb - yt) { g.fillText(t, cx, yb - Math.min(4, (yb - yt - fs * 0.74) / 2)); return; }
+    if (lines.length === 2) { lines.forEach((l, i) => g.fillText(l, cx, yb - 4 - (lines.length - 1 - i) * fs * 0.95)); return; }
+    if (sinking) return; // almost gone, and its name was there on the way down
+    // Beside other notes, so with an edge that keeps it readable on any colour.
+    const a = g.globalAlpha; g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = pal.ground; g.strokeText(t, cx, yt - 2); g.fillStyle = hollow ? ink : pal.ink; g.fillText(t, cx, yt - 2); g.globalAlpha = a;
+  }
+
+  /** Fingers to show on the keys: those of notes that sound now, and of the next few moments, the nearest one strongest. */
+  private fingers(sec: number): Map<number, { note: Note; alpha: number }[]> {
+    const out = new Map<number, { note: Note; alpha: number }[]>(), { opts, session: s, song } = this;
+    if (opts.fingers === 'off') return out;
+    const reach = sec + Math.max(0.3, s.pace), owed = new Set(s.settings.mode === 'watch' ? [] : s.expected().map(n => n.id)), mine = (n: Note) => s.settings.mode === 'watch' ? n.hand !== null && (s.settings.hands === 'both' || n.hand === s.settings.hands) : s.isMine(n);
+    const loop = s.settings.loop, end = loop ? loop.to : Infinity;
+    let moment = -1, at = -1;
+    for (let i = this.first(sec - this.longest - 0.05); i < this.start.length; i++) {
+      const n = song.notes[i], t = this.start[i];
+      const next = owed.has(n.id) || t > sec + 0.02;
+      if (next && t > reach && !owed.has(n.id) || n.start >= end) break;
+      if (!mine(n) || !n.finger || (opts.fingers !== 'auto' && n.fingerSource === 'auto')) continue;
+      if (!next && this.end[i] - 0.03 <= sec) continue;
+      if (next && t - at > 0.035) { moment++; at = t; if (moment > 3) break; }
+      const alpha = !next || moment === 0 ? 1 : 0.5, here = out.get(n.pitch);
+      // One key, one moment: the nearest. Both hands on it at once: both. Struck again right after: the new finger.
+      if (!here) out.set(n.pitch, [{ note: n, alpha }]);
+      else if (here[0].note.start === n.start) { if (here.length < 2 && here[0].note.hand !== n.hand) here.push({ note: n, alpha }); }
+      else if (next && moment === 0 && t - sec < 0.3 * s.pace && !owed.has(here[0].note.id)) out.set(n.pitch, [{ note: n, alpha }]);
+    }
+    return out;
+  }
+  private badges(sec: number): void {
+    const { g, pal, h, keyH, opts } = this, top = h - keyH;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [p, list] of this.fingers(sec)) {
+      const k = this.keyX.get(p); if (!k || !this.inView(p)) continue;
+      const black = isBlack(p), named = opts.keyLabels && !black && (k.w >= 20 || p % 12 === 0), cx = k.x + k.w / 2;
+      const bottom = black ? top + keyH * 0.62 - 6 : h - (named ? 24 : 8), r = Math.max(6, Math.min(13, k.w * (black ? 0.68 : 0.44), black ? 12 : (bottom - top - keyH * 0.62) / 2 + 2));
+      list.forEach(({ note: n, alpha }, i) => {
+        const cy = bottom - r - i * (r * 2 + 2), hand = n.hand === 'R' ? pal.R : pal.L;
+        g.globalAlpha = alpha;
+        if (k.w >= 11) { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = pal.white; g.fill(); g.lineWidth = Math.max(1.5, r * 0.18); g.strokeStyle = hand; g.stroke(); }
+        const fs = Math.max(9, r * 1.4); g.font = `800 ${fs}px ${FONT}`;
+        if (k.w < 11) { g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = pal.white; g.strokeText(String(n.finger), cx, cy); }
+        g.fillStyle = pal.keyInk; g.fillText(String(n.finger), cx, cy + fs * 0.05);
+      });
     }
     g.globalAlpha = 1;
   }
@@ -324,7 +427,6 @@ export class FallView {
       if (soon) for (const n of list) next.set(n.pitch, n);
     }
     const lit = new Set<number>();
-    const key = opts.fifths(s.tick);
     for (const pass of [false, true]) for (const [p, k] of this.keyX) {
       if (isBlack(p) !== pass) continue;
       const kh = pass ? keyH * 0.62 : keyH;
@@ -342,15 +444,14 @@ export class FallView {
         lit.add(p);
         if (pass) { g.fillStyle = pal.black; g.fillRect(kx, top, kw, kh - 2); }
         g.globalAlpha = pulse; this.pill(kx, top, kw, kh - 2, kr, pal[n.hand as 'R' | 'L'], false, true); g.globalAlpha = 1;
-        const f = opts.fingers !== 'off' && n.finger && (opts.fingers === 'auto' || n.fingerSource !== 'auto') ? n.finger : 0;
-        if (f && k.w > 11) { const rr = Math.min(12, k.w * 0.42), cy = top + kh - rr - (pass ? 7 : 24); g.beginPath(); g.arc(k.x + k.w / 2, cy, rr, 0, 7); g.fillStyle = pal.white; g.fill(); g.fillStyle = pal.keyInk; g.font = `800 ${rr * 1.35}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(f), k.x + k.w / 2, cy + 0.5); }
       }
       if (opts.keyLabels && !pass && (k.w >= 20 || p % 12 === 0)) {
         g.font = `600 ${Math.min(13, k.w * 0.42 + 2)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
         g.fillStyle = c ? pal.onNote : pal.keyInk; g.globalAlpha = c ? 1 : 0.62;
-        g.fillText(p % 12 === 0 ? noteLabel(p, 'octaves', 0) : noteLabel(p, opts.labels === 'solfege' ? 'solfege' : 'letters', key.fifths > 6 || key.fifths < -6 ? 0 : 0), k.x + k.w / 2, h - 8); g.globalAlpha = 1;
+        g.fillText(p % 12 === 0 ? noteLabel(p, 'octaves', 0) : noteLabel(p, opts.labels === 'solfege' ? 'solfege' : 'letters', 0), k.x + k.w / 2, h - 8); g.globalAlpha = 1;
       }
     }
+    this.badges(sec);
   }
 }
 
