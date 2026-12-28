@@ -1,0 +1,21 @@
+{
+  "name": "fallboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Piano practice app for iPad with a reusable practice engine",
+  "scripts": {
+    "check": "tsc -p tsconfig.json",
+    "test": "node --test \"engine/test/*.test.ts\"",
+    "build": "node tools/build.mjs",
+    "serve": "node tools/serve.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "dependencies": {
+    "vexflow": "^5.12.0"
+  }
+}

@@ -1,0 +1,229 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fb from '../src/index.ts';
+
+function tune() {
+  const s = fb.emptySong('Tune');
+  fb.writeLine(s, 'R', 'e4/3:1 e4/3 f4/4 g4/5 | g4/5 f4/4 e4/3 d4/2 | c4/1 c4/1 d4/2 e4/3 | e4/3:3/2 d4/2:1/2 d4/2:2');
+  fb.writeLine(s, 'L', 'c3+g3:4 | g2+g3 | c3+g3 | g2+g3:2 c3+g3:2');
+  s.endTick = 480 * 16;
+  return s;
+}
+
+/** Plays a session with a scripted player. */
+function run(session: fb.PracticeSession, player: (n: fb.Note) => { pitch: number; late: number } | null, maxMs = 600000) {
+  const ev: fb.PracticeEvent[] = [];
+  session.on(e => ev.push(e));
+  const queue: { at: number; pitch: number }[] = [];
+  const planned = new Set<number>();
+  let t = 1000;
+  session.play(t);
+  while (session.playing && t < maxMs) {
+    t += 8;
+    for (const n of session.expectedSoon(0.5)) {
+      if (planned.has(n.id)) continue;
+      const inMs = ((session.tempo.toSec(n.start) - session.sec) * 1000) / session.settings.speed;
+      if (inMs > 50) continue;
+      planned.add(n.id);
+      const p = player(n);
+      if (p) queue.push({ at: t + inMs + p.late, pitch: p.pitch });
+    }
+    session.advance(t);
+    for (const q of queue.filter(q => q.at <= t)) { session.noteOn(q.pitch, 80, q.at); queue.splice(queue.indexOf(q), 1); }
+    if (ev.at(-1)?.type === 'loop') planned.clear();
+  }
+  return { ev, t };
+}
+
+test('MIDI round trip keeps notes, hands, fingers, tempo and meter', () => {
+  const s = tune();
+  s.tempos.push({ tick: 1920, bpm: 72.5 }); s.keys.push({ tick: 0, fifths: -3, minor: true }); s.markers.push({ tick: 960, text: 'Chorus é' });
+  s.pedals.push({ tick: 0, down: true, part: 0 }, { tick: 900, down: false, part: 0 });
+  const r = fb.readMidi(fb.writeMidi(s));
+  assert.equal(r.title, 'Tune');
+  const flat = (x: fb.Song) => x.notes.map(n => [n.pitch, n.start, n.dur, n.hand, n.finger].join());
+  assert.deepEqual(flat(r), flat(s));
+  assert.ok(Math.abs(r.tempos[1].bpm - 72.5) < 0.01);
+  assert.deepEqual(r.keys, s.keys); assert.deepEqual(r.markers, s.markers);
+  assert.equal(r.notes.find(n => n.finger)!.fingerSource, 'file');
+  assert.deepEqual(r.pedals.map(p => p.down), [true, false]);
+});
+
+test('MIDI reader survives damaged and odd files', () => {
+  const b = fb.writeMidi(tune());
+  for (let cut = 14; cut < b.length; cut += 7) fb.readMidi(b.slice(0, cut));
+  assert.throws(() => fb.readMidi(new Uint8Array([1, 2, 3])), /not a MIDI/);
+  // running status, note-on with velocity 0 as release, RIFF wrapper
+  const trk = [0, 0x90, 60, 80, 0x60, 60, 0, 0, 64, 80, 0x60, 64, 0, 0, 0xff, 0x2f, 0];
+  const f = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x52, 0x4d, 0x49, 0x44, 0x64, 0x61, 0x74, 0x61, 0, 0, 0, 0, 0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0x60, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, trk.length, ...trk];
+  const s = fb.readMidi(new Uint8Array(f));
+  assert.deepEqual(s.notes.map(n => [n.pitch, n.start, n.dur]), [[60, 0, 96], [64, 96, 96]]);
+  let x = 5; const noise = Uint8Array.from({ length: 4000 }, () => (x = (x * 1103515245 + 12345) & 0x7fffffff) >> 8);
+  noise.set(b.slice(0, 30)); fb.readMidi(noise);
+});
+
+test('text fingerings are read when they sit on notes, and lyrics are not', () => {
+  const mk = (texts: string[]) => {
+    const ev: number[] = [];
+    texts.forEach((t, i) => { ev.push(i ? 0x60 : 0, 0xff, 5, t.length, ...[...t].map(c => c.charCodeAt(0)), 0, 0x90, 60 + i, 80, 0x60, 0x80, 60 + i, 0); });
+    // deltas: the text of note i+1 follows 0x60 after the release
+    ev.push(0, 0xff, 0x2f, 0);
+    return new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0x60, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, ev.length, ...ev]);
+  };
+  assert.deepEqual(fb.readMidi(mk(['1', '2', '3', '1'])).notes.map(n => n.finger), [1, 2, 3, 1]);
+  assert.deepEqual(fb.readMidi(mk(['la', '2', 'love', 'me'])).notes.map(n => n.finger), [0, 0, 0, 0]);
+});
+
+test('a one-track piano file is split into hands', () => {
+  const s = tune();
+  const notes = s.notes; const want = notes.map(n => n.hand);
+  const got = fb.splitHands(notes, t => t / 800);
+  assert.deepEqual(got, want);
+});
+
+test('fingering: five-finger position, scale, chords, and file fingers kept', () => {
+  const s = fb.emptySong();
+  fb.writeLine(s, 'R', 'c4:1/2 d4 e4 f4 g4 f4 e4 d4 c4:1');
+  fb.autoFinger(s);
+  assert.equal(s.notes.map(n => n.finger).join(''), '123454321');
+  const c = fb.emptySong(); fb.writeLine(c, 'R', 'c4+e4+g4:1 c4+f4+a4'); fb.writeLine(c, 'L', 'c3+c4:1 g2+g3');
+  fb.autoFinger(c);
+  assert.deepEqual(c.notes.filter(n => n.hand === 'R').map(n => n.finger), [1, 3, 5, 1, 3, 5]);
+  assert.deepEqual(c.notes.filter(n => n.hand === 'L').map(n => n.finger), [5, 1, 5, 1]);
+  const k = fb.emptySong(); fb.writeLine(k, 'R', 'c4/2:1/2 d4 e4/4'); fb.autoFinger(k);
+  assert.deepEqual(k.notes.map(n => [n.finger, n.fingerSource]), [[2, 'file'], [3, 'auto'], [4, 'file']]);
+  for (const n of c.notes) assert.ok(n.finger >= 1 && n.finger <= 5);
+});
+
+test('spelling and key', () => {
+  assert.deepEqual(fb.spell(66, 1), { step: 'F', alter: 1, octave: 4 });
+  assert.deepEqual(fb.spell(70, -1), { step: 'B', alter: -1, octave: 4 });
+  assert.deepEqual(fb.spell(75, 0, true), { step: 'D', alter: 1, octave: 5 }); // Für Elise
+  assert.deepEqual(fb.spell(59, -6), { step: 'C', alter: -1, octave: 4 });
+  assert.deepEqual(fb.spell(60, 7), { step: 'B', alter: 1, octave: 3 });
+  assert.equal(fb.noteLabel(61, 'letters', 2), 'C♯'); assert.equal(fb.noteLabel(60, 'octaves'), 'C4'); assert.equal(fb.noteLabel(67, 'solfege'), 'Sol');
+  assert.equal(fb.chordName([48, 64, 67]), 'C'); assert.equal(fb.chordName([52, 60, 67]), 'C/E'); assert.equal(fb.chordName([57, 60, 64, 67]), 'Am7');
+  const s = fb.emptySong(); fb.writeLine(s, 'R', 'd4:1 e4 f#4 g4 a4 b4 c#5 d5 a4 f#4 d4:4'); assert.equal(fb.songKeys(s)[0].fifths, 2);
+});
+
+function checkScore(s: fb.Song) {
+  const sc = fb.buildScore(s);
+  const shown = new Set<number>();
+  let odd = 0;
+  for (const b of sc.bars) for (const st of [b.right, b.left]) for (const v of st.voices) {
+    let p = b.bar.start;
+    for (const i of v) { assert.ok(Math.abs(i.start - p) < s.ppq / 50, `gap in bar ${b.bar.index}`); p = i.start + i.dur; i.pitches.forEach(x => shown.add(x.id));
+      const q = i.dur / s.ppq; const plain = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 }[i.value] * (i.dots ? 1.5 : 1) * (i.tuplet ? 2 / 3 : 1); if (Math.abs(plain - q) > 0.01 && !(i.value === 'w' && !i.pitches.length)) odd++; }
+    assert.ok(Math.abs(p - b.bar.end) < s.ppq / 50, `bar ${b.bar.index} ends at ${p}, not ${b.bar.end}`);
+  }
+  return { sc, shown, odd };
+}
+
+test('notation: values, ties, dots, triplets, two voices', () => {
+  const s = tune();
+  const { sc, shown, odd } = checkScore(s);
+  assert.equal(odd, 0); assert.equal(shown.size, s.notes.length); assert.equal(sc.bars.length, 4);
+  assert.deepEqual(sc.bars[3].right.voices[0].map(i => i.value + '.'.repeat(i.dots)), ['q.', '8', 'h']);
+  const t = fb.emptySong(); fb.writeLine(t, 'R', 'c5:1/3 d5 e5 f5:1 g5:3/2 a5:1/2 | b5:3 c6:2'); t.endTick = 480 * 12;
+  const r = checkScore(t);
+  assert.equal(r.odd, 0);
+  assert.deepEqual(r.sc.bars[0].right.voices[0].slice(0, 3).map(i => [i.value, i.tuplet]), [['8', 1], ['8', 1], ['8', 1]]);
+  const tied = r.sc.bars[1].right.voices[0].at(-1)!; assert.ok(tied.pitches[0].tieOut); assert.ok(r.sc.bars[2].right.voices[0][0].pitches[0].tieIn);
+  const v = fb.emptySong(); fb.writeLine(v, 'R', 'g5:1 a5 b5 c6'); fb.writeLine(v, 'R', 'c5:4'); v.endTick = 1920;
+  assert.equal(checkScore(v).sc.bars[0].right.voices.length, 2);
+  const c68 = fb.emptySong(); c68.meters = [{ tick: 0, num: 6, den: 8 }]; fb.writeLine(c68, 'R', 'c5:3/2 d5:1 e5:1/2'); c68.endTick = 1440;
+  assert.deepEqual(checkScore(c68).sc.bars[0].right.voices[0].map(i => i.value + '.'.repeat(i.dots)), ['q.', 'q', '8']);
+});
+
+test('wait mode: stops for every note, counts slips, finishes', () => {
+  const s = tune(); const p = new fb.PracticeSession(s, { mode: 'wait' });
+  const keep = new fb.ScoreKeeper(p.bars); p.on(e => { if (e.type === 'result') keep.add(e.result); });
+  const { ev } = run(p, n => ({ pitch: n.pitch, late: 300 }));
+  assert.equal(ev.filter(e => e.type === 'result').length, s.notes.length);
+  assert.equal(ev.filter(e => e.type === 'waiting').length, 15); assert.equal(ev.at(-1)!.type, 'ended');
+  const sum = keep.summary({ speed: 1, hands: 'both', mode: 'wait', at: 0 }); assert.equal(sum.accuracy, 1); assert.equal(sum.stars, 3);
+  const q = new fb.PracticeSession(s, { mode: 'wait', hands: 'R' }); q.play(0); for (let t = 0; t < 500; t += 10) q.advance(t);
+  assert.ok(q.waiting); assert.equal(q.noteOn(61, 80, 500), null); assert.equal(q.noteOn(64, 80, 510)!.pitch, 64);
+  const wrong = new fb.PracticeSession(s, { mode: 'wait', hands: 'R' }); const seen: fb.PracticeEvent[] = []; wrong.on(e => seen.push(e)); wrong.play(0); wrong.advance(10); wrong.advance(20);
+  wrong.noteOn(61, 80, 20); wrong.noteOn(64, 80, 30); assert.deepEqual(seen.filter(e => e.type === 'wrong' || e.type === 'result').map(e => e.type), ['wrong', 'result']);
+});
+
+test('flow mode: timing verdicts, misses, other hand played by the app', () => {
+  const s = tune();
+  const p = new fb.PracticeSession(s, { mode: 'flow', hands: 'R', speed: 0.5 });
+  let i = 0; const { ev } = run(p, n => (i++ % 5 === 4 ? null : { pitch: n.pitch, late: i % 5 === 1 ? 120 : i % 5 === 2 ? -45 : 10 }));
+  const res = ev.filter(e => e.type === 'result').map(e => e.result);
+  assert.equal(res.length, 15); assert.equal(res.filter(r => r.verdict === 'missed').length, 3); assert.equal(res.filter(r => r.verdict === 'late').length, 3);
+  for (const r of res.filter(r => r.verdict === 'late')) assert.ok(Math.abs(r.deltaMs - 120) < 12, String(r.deltaMs));
+  const snd = ev.filter(e => e.type === 'sound').map(e => e.note.hand); assert.equal(snd.length, 10); assert.ok(snd.every(h => h === 'L'));
+});
+
+test('hands and speed can change mid-play, position is kept', () => {
+  const s = tune(); const p = new fb.PracticeSession(s, { mode: 'wait', hands: 'both' }); p.play(0); p.advance(10); p.advance(20);
+  assert.ok(p.waiting); assert.equal(p.expected().length, 3);
+  p.update({ hands: 'L' }); assert.deepEqual(p.expected().map(n => n.hand), ['L', 'L']);
+  p.update({ hands: 'R', speed: 0.5 }); assert.deepEqual(p.expected().map(n => n.pitch), [64]); p.noteOn(64, 80, 30);
+  const at = p.tick; p.advance(130); assert.ok(Math.abs(p.tick - at - 40) < 6, `${p.tick - at}`);
+  p.update({ mode: 'watch' }); p.advance(200); assert.ok(p.tick > at + 40);
+});
+
+test('loop repeats, and clean passes raise the speed', () => {
+  const s = tune(); const p = new fb.PracticeSession(s, { mode: 'wait', hands: 'R', speed: 0.8, loop: { from: 1920, to: 3840 }, ramp: true, rampStep: 0.1, rampTo: 1 });
+  const speeds: number[] = []; let n = 0; p.on(e => { if (e.type === 'loop') { speeds.push(e.speed); if (++n === 4) p.pause(); } });
+  const { ev } = run(p, x => ({ pitch: x.pitch, late: 40 }));
+  assert.deepEqual(speeds, [0.9, 1, 1, 1]);
+  for (const e of ev) if (e.type === 'result') assert.ok(e.result.note.start >= 1920 && e.result.note.start < 3840);
+});
+
+test('count-in and metronome', () => {
+  const p = new fb.PracticeSession(tune(), { mode: 'flow', countInBeats: 4, metronome: true }); const ev: fb.PracticeEvent[] = []; p.on(e => ev.push(e)); p.play(0);
+  for (let t = 0; t < 2300; t += 10) p.advance(t); assert.equal(p.tick, 0); assert.ok(p.countingIn);
+  for (let t = 2300; t < 3100; t += 10) p.advance(t); assert.ok(p.tick > 0);
+  const c = ev.filter(e => e.type === 'click'); assert.equal(c.filter(e => e.countIn).length, 4); assert.ok(c.some(e => !e.countIn));
+  assert.deepEqual(c.slice(0, 2).map(e => Math.round(e.at)), [0, 600]);
+});
+
+test('coach finds the bad bar and the lesson runs to the end', () => {
+  const s = tune(); const p = new fb.PracticeSession(s, { mode: 'flow' }); const k = new fb.ScoreKeeper(p.bars); p.on(e => { if (e.type === 'result') k.add(e.result); });
+  run(p, n => (n.hand === 'L' && n.start === 3840 ? null : { pitch: n.pitch, late: 0 }));
+  const sg = fb.suggest(k.bars, p.bars)[0]; assert.equal(sg.toBar, 2); assert.equal(sg.hands, 'L'); assert.equal(sg.reason, 'missed');
+  const les = fb.planSong(s, p.bars); assert.ok(les.steps.length >= 8);
+  const q = new fb.PracticeSession(s); const log: string[] = [];
+  const r = new fb.LessonRunner(q, les, e => { log.push(e.type); if (e.type === 'passed') r.go(r.index + 1); });
+  r.start(); let t = 0; const done = new Set<string>();
+  q.on(e => { if (e.type === 'loop' || e.type === 'seek') done.clear(); });
+  while (!log.includes('finished') && t < 2e6) { if (!q.playing) q.play(t); t += 10; q.advance(t); if (q.playing) for (const n of q.expectedSoon(0.02)) if (!done.has(n.id + '') && q.tempo.toSec(n.start) <= q.sec + 0.005) { done.add(n.id + ''); q.noteOn(n.pitch, 80, t); } }
+  assert.equal(log.filter(x => x === 'passed').length, les.steps.length); assert.equal(log.at(-1), 'finished');
+});
+
+test('editor: change hand, fingers, move, add, delete, undo everything', () => {
+  const s = tune(); fb.autoFinger(s); const start = JSON.stringify(s.notes); const e = new fb.Editor(s);
+  const ids = s.notes.filter(n => n.hand === 'R').slice(0, 2).map(n => n.id);
+  e.setHand(ids, 'L'); assert.ok(s.notes.filter(n => ids.includes(n.id)).every(n => n.hand === 'L' && n.finger > 0));
+  e.setFinger([ids[0]], 2); assert.equal(s.notes.find(n => n.id === ids[0])!.fingerSource, 'user');
+  e.move(ids, 240, 1); e.resize(ids, -100, 60); const id = e.add({ pitch: 72, start: 0, dur: 480, hand: 'R' }); e.remove([id]); e.splitAt(60, 0, 1e9); e.quantize(ids, 480);
+  const end = JSON.stringify(s.notes);
+  let n = 0; while (e.undo()) n++; assert.ok(n >= 7); assert.equal(JSON.stringify(s.notes), start);
+  while (e.redo()); assert.equal(JSON.stringify(s.notes), end);
+});
+
+test('transpose and recorder', () => {
+  const t = fb.transpose(tune(), 2); assert.equal(t.notes.find(n => n.hand === 'R')!.pitch, 66); assert.ok(t.notes.every(n => n.finger));
+  const r = new fb.Recorder(); [48, 60, 64, 67].forEach((p, i) => { r.noteOn(p, 70, 1000 + (i ? 500 * (i - 1) : 0)); r.noteOff(p, 1400 + i * 500); });
+  const s = r.finish(9000); assert.equal(s.notes.length, 4); assert.equal(s.notes[0].start, 0); assert.equal(s.notes[0].hand, 'L');
+});
+
+test('MusicXML: hands from staves, fingers, ties, repeat with endings, tempo', () => {
+  const note = (st: string, o: number, d: number, x = '', staff = 1) => `<note><pitch><step>${st}</step><octave>${o}</octave></pitch><duration>${d}</duration>${x}<staff>${staff}</staff></note>`;
+  const xml = `<?xml version="1.0"?><!DOCTYPE score-partwise PUBLIC "x" "y"><score-partwise><work><work-title>T &amp; T</work-title></work><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">
+  <measure number="1"><attributes><divisions>1</divisions><key><fifths>1</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves></attributes><direction><sound tempo="90"/></direction>
+  ${note('C', 5, 2, '<notations><technical><fingering>3</fingering></technical></notations>')}${note('D', 5, 2, '<tie type="start"/>')}<backup><duration>4</duration></backup>${note('C', 3, 4, '', 2)}</measure>
+  <measure number="2"><barline location="left"><ending number="1" type="start"/></barline>${note('D', 5, 4, '<tie type="stop"/>')}<barline location="right"><ending number="1" type="stop"/><repeat direction="backward"/></barline></measure>
+  <measure number="3"><barline location="left"><ending number="2" type="start"/></barline>${note('E', 5, 4)}<barline><ending number="2" type="stop"/></barline></measure></part></score-partwise>`;
+  const s = fb.readMusicXml(xml);
+  assert.equal(s.title, 'T & T'); assert.equal(s.tempos[0].bpm, 90); assert.equal(s.keys[0].fifths, 1);
+  assert.deepEqual(s.notes.filter(n => n.hand === 'R').map(n => [n.pitch, n.start / 480, n.dur / 480]), [[72, 0, 2], [74, 2, 6], [72, 8, 2], [74, 10, 2], [76, 12, 4]]);
+  assert.equal(s.notes.find(n => n.pitch === 72)!.finger, 3); assert.equal(s.notes.filter(n => n.hand === 'L').length, 2);
+});
+
+export { checkScore };
