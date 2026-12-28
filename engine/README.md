@@ -72,7 +72,8 @@ engine gives it reasons and numbers, never sentences for the screen, apart from 
 | `fingering.ts` | `autoFinger`: finds the least awkward fingers for the whole line, never touching fingers from the file or the player |
 | `notation.ts` | `buildScore`: bars, voices, rests, ties and beams, ready for any staff drawing library |
 | `theory.ts` | Keys, note spelling, note names, chord names |
-| `practice.ts`, `score.ts` | The session, and what to remember about how it went |
+| `practice.ts`, `score.ts` | The session, and what to remember about how it went. Modes: `watch`, `wait`, `flow` (in time), `perform` (the music follows the player) |
+| `follow.ts` | `Follower`: which note of the score each key belongs to and how fast the player is going, with no judgement of timing. `speedCurve` turns a performance into a speed per bar |
 | `coach.ts` | `suggest`, `phrases`, `planSong`, `LessonRunner` |
 | `pedal.ts` | `pedalSpans` reads the marks as held stretches, `autoPedal` suggests them where a song has none (`song.pedalSource` says which), `setPedals` writes them back |
 | `edit.ts` | `Editor`: hand, finger, move, length, add, delete, quantize, pedal, with undo. Also `transpose` |
@@ -92,5 +93,7 @@ Measured on music the engine was not tuned on, unless noted.
 | Listener, told what to expect | 95% of notes and 93% of whole chords in slower concert pieces, 78 to 88% of notes in very fast ones |
 | Listener, chord with one wrong key | Accepted 12 to 21% of the time. Use MIDI where that matters |
 | Listener delay | About 70 ms |
+| Follower (`perform`), keys from MIDI | 53 concert performances, 145,167 keys, free tempo: within 1.5 beats of the pianist for 97.6% of keys, and it lost its place once per 2,000 keys (54 pieces used for tuning: 98.4%). Dropped, wrong and extra keys (3% each) change nothing. After a jump to another place it needs about 12 keys to be there |
+| Follower, by microphone | Nine concert recordings, first minute of each: seven stay in place at least 95% of the time, two with long rests only about 80%. It counts 70 to 97% of the notes, so use MIDI to judge |
 
 The listener was trained on synthetic piano sound and measured on real recordings, not yet on an iPad in a room.

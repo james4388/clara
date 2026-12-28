@@ -10,6 +10,7 @@ import type { Hand, Note, Song } from './types.ts';
 import { TempoMap, buildBars } from './time.ts';
 import { pedalSpans } from './pedal.ts';
 import type { Bar } from './time.ts';
+import { Follower } from './follow.ts';
 
 export type Mode =
   /** The app plays, nothing is judged. */
@@ -17,7 +18,9 @@ export type Mode =
   /** The music stops at each note until the player has it. */
   | 'wait'
   /** The music keeps going and timing counts. */
-  | 'flow';
+  | 'flow'
+  /** The music follows the player, at whatever speed they take. Only the notes count. */
+  | 'perform';
 export type HandChoice = 'both' | Hand;
 export interface Loop { from: number; to: number }
 
@@ -67,7 +70,7 @@ export type PracticeEvent =
   | { type: 'seek'; tick: number }
   | { type: 'ended' };
 
-interface Step { tick: number; sec: number; notes: Note[]; got: Map<number, number>; slips: number; done: boolean }
+interface Step { tick: number; sec: number; notes: Note[]; got: Map<number, number>; slips: number; done: boolean; /** Perform: results are out. */ closed?: boolean }
 
 export class PracticeSession {
   readonly song: Song;
@@ -91,6 +94,17 @@ export class PracticeSession {
   private passTotal = 0;
   private readonly startSec: Float64Array;
   private readonly endSec: Float64Array;
+  // Perform: who follows, where the glide started (written seconds, wall ms), and every arrival, for the speed curve.
+  private follower: Follower | null = null;
+  private anchor = { sec: 0, t: 0 };
+  private begun = false;
+  /** Keys that fitted nowhere yet. The next key may show that they were right after all. */
+  private loose: { pitch: number; at: number }[] = [];
+  /** Keys beside a right note. They count as wrong unless the keys right after turn them into an ornament, or into a note struck a little early. */
+  private near: { pitch: number; at: number; tick: number; back: number }[] = [];
+  private lastPitch = -1;
+  /** Arrivals in the order they came. `sec` -1 marks a break. */
+  trace: { sec: number; t: number }[] = [];
   /** How far ahead sounds are announced, real ms. */
   lookaheadMs = 60;
 
@@ -115,6 +129,8 @@ export class PracticeSession {
   get tick() { return this.tempo.toTick(this.pos); }
   get sec() { return this.pos; }
   get endSecond() { return this.tempo.toSec(this.song.endTick); }
+  /** The speed the music has right now: the player's own when performing. */
+  get pace() { return this.settings.mode === 'perform' && this.follower ? this.follower.speed : this.settings.speed; }
   get countingIn() { return this.countIn > 0; }
   /** Seconds left in the count-in, at written tempo. */
   get countInLeft() { return this.countIn; }
@@ -123,12 +139,18 @@ export class PracticeSession {
 
   /** Notes the player owes next: what a listener should expect. */
   expected(): Note[] {
+    if (this.follower) return this.steps[this.follower.at + 1]?.notes ?? [];
     const s = this.steps[this.stepAt];
     return s ? s.notes.filter(n => !s.got.has(n.id)) : [];
   }
   /** Expected notes within the timing window or the next step, for the microphone. */
   expectedSoon(aheadSec = 0.6): Note[] {
     const out: Note[] = [];
+    if (this.follower) {
+      const f = this.follower, to = this.pos + aheadSec * f.speed;
+      for (let i = Math.max(0, f.at); i < this.steps.length && (i <= f.at + 1 || this.steps[i].sec <= to); i++) for (const n of this.steps[i].notes) if (!this.steps[i].got.has(n.id)) out.push(n);
+      return out;
+    }
     for (let i = this.stepAt; i < this.steps.length && (i === this.stepAt || this.steps[i].sec <= this.pos + aheadSec); i++)
       for (const n of this.steps[i].notes) if (!this.steps[i].got.has(n.id)) out.push(n);
     return out;
@@ -155,7 +177,9 @@ export class PracticeSession {
     if (this.tick >= this.song.endTick - 1) this.seek(this.settings.loop?.from ?? 0);
     this.playing = true;
     this.last = now;
-    if (this.settings.countInBeats > 0) this.startCountIn(now);
+    this.anchor = { sec: this.pos, t: now };
+    if (this.trace.length) this.trace.push({ sec: -1, t: now });
+    if (this.settings.countInBeats > 0 && this.settings.mode !== 'perform') this.startCountIn(now);
   }
   pause(): void { this.playing = false; this.countIn = 0; }
 
@@ -178,26 +202,37 @@ export class PracticeSession {
 
   private rebuild() {
     const from = this.pos - 0.005;
-    const loopEnd = this.settings.loop ? this.settings.loop.to : Infinity;
+    const loopEnd = this.settings.loop ? this.settings.loop.to : Infinity, perform = this.settings.mode === 'perform';
+    // Someone who performs may go back, so the steps before this place are needed too.
+    const first = perform ? this.settings.loop?.from ?? 0 : -1;
     this.steps = [];
     let cur: Step | null = null;
     const notes = this.song.notes;
     this.cursor = notes.length;
     for (let i = notes.length - 1; i >= 0; i--) { if (this.startSec[i] >= from) this.cursor = i; else break; }
     this.sounded = from;
-    for (let i = this.cursor; i < notes.length; i++) {
+    for (let i = perform ? 0 : this.cursor; i < notes.length; i++) {
       const n = notes[i];
       if (n.start >= loopEnd) break;
+      if (n.start < first) continue;
       if (!this.isMine(n)) continue;
       const sec = this.startSec[i];
       if (cur && sec - cur.sec < 0.035) cur.notes.push(n);
       else this.steps.push((cur = { tick: n.start, sec, notes: [n], got: new Map(), slips: 0, done: false }));
     }
     this.stepAt = 0;
+    if (perform) {
+      const speed = this.follower?.speed ?? this.settings.speed, next = this.steps.findIndex(s => s.sec >= from);
+      this.follower = new Follower(this.steps.map(s => ({ sec: s.sec, pitches: [...new Set(s.notes.map(n => n.pitch))] })), speed);
+      this.follower.reset((next < 0 ? this.steps.length : next) - 1);
+      for (let i = 0; i <= this.follower.at; i++) this.steps[i].closed = true;
+      this.anchor = { sec: this.pos, t: Math.max(this.last, 0) }; this.begun = false; this.trace = []; this.loose = []; this.near = []; this.lastPitch = -1;
+    } else this.follower = null;
   }
 
   advance(now: number): void {
     if (!this.playing) { this.last = now; return; }
+    if (this.follower) { this.glide(now); return; }
     let dt = Math.max(0, Math.min(250, now - this.last)) / 1000;
     this.last = now;
     const { speed, mode } = this.settings;
@@ -224,24 +259,115 @@ export class PracticeSession {
       while (this.stepAt < this.steps.length && this.pos + move > this.steps[this.stepAt].sec + w) this.closeStep(this.steps[this.stepAt]);
     }
     this.pos += move;
-    if (this.pos >= stop - 1e-9) {
-      this.pos = stop;
-      this.sendSounds(now, stop - 1e-6);
-      if (mode === 'flow') while (this.stepAt < this.steps.length) this.closeStep(this.steps[this.stepAt]);
-      if (loop) {
-        const clean = this.passTotal === 0 || this.passMiss / this.passTotal <= 0.05;
-        this.pass++;
-        if (this.settings.ramp && mode !== 'watch' && clean && this.passTotal && speed < this.settings.rampTo) this.update({ speed: Math.min(this.settings.rampTo, Math.round((speed + this.settings.rampStep) * 100) / 100) });
-        this.passMiss = this.passTotal = 0;
-        this.seek(loop.from);
-        this.emit({ type: 'loop', pass: this.pass, clean, speed: this.settings.speed });
-        // A listener may have moved on (the lesson runner does).
-        if (this.playing && this.settings.loop === loop && this.settings.countInBeats > 0) this.startCountIn(now);
-      } else { this.playing = false; this.emit({ type: 'ended' }); }
-      return;
-    }
+    if (this.pos >= stop - 1e-9) { this.reachEnd(now, stop); return; }
     const barrier = mode === 'wait' && this.steps[this.stepAt] ? this.steps[this.stepAt].sec : Infinity;
     this.sendSounds(now, Math.min(stop - 1e-6, barrier, this.pos + (this.lookaheadMs / 1000) * speed));
+  }
+
+  private reachEnd(now: number, stop: number) {
+    const { mode, speed, loop } = this.settings;
+    this.pos = stop;
+    this.sendSounds(now, stop - 1e-6);
+    this.slips(Infinity);
+    if (this.follower) this.closeUpTo(this.follower.at);
+    if (mode === 'flow') while (this.stepAt < this.steps.length) this.closeStep(this.steps[this.stepAt]);
+    if (loop) {
+      const clean = this.passTotal === 0 || this.passMiss / this.passTotal <= 0.05;
+      this.pass++;
+      if (this.settings.ramp && mode !== 'watch' && mode !== 'perform' && clean && this.passTotal && speed < this.settings.rampTo) this.update({ speed: Math.min(this.settings.rampTo, Math.round((speed + this.settings.rampStep) * 100) / 100) });
+      this.passMiss = this.passTotal = 0;
+      this.seek(loop.from);
+      this.emit({ type: 'loop', pass: this.pass, clean, speed: this.settings.speed });
+      // A listener may have moved on (the lesson runner does).
+      if (this.playing && this.settings.loop === loop && this.settings.countInBeats > 0 && mode !== 'perform') this.startCountIn(now);
+    } else { this.playing = false; this.emit({ type: 'ended' }); }
+  }
+
+  // ---- Perform
+
+  /**
+   * Moves along at the player's own speed, settles just before the next note if they hold back, and catches up softly when they
+   * are ahead. Nothing here is judged by the clock.
+   */
+  private glide(now: number) {
+    const f = this.follower!, dt = Math.max(0, Math.min(250, now - this.last)) / 1000, v = f.speed, stop = this.stopSec;
+    this.last = now; this.slips(now);
+    const next = this.steps[f.at + 1], limit = next ? Math.max(this.anchor.sec, next.sec) : stop, way = limit - this.anchor.sec, gone = ((now - this.anchor.t) / 1000) * v;
+    // The last stretch before a note slows down instead of running into it.
+    const soft = next ? Math.min(way * 0.25, 0.2 * v) : 0, free = way - soft;
+    const aim = this.anchor.sec + (gone <= free || !soft ? Math.min(gone, way) : free + soft * (1 - Math.exp(-(gone - free) / soft)));
+    if (aim > this.pos) this.pos = Math.min(aim, this.pos + v * dt + (aim - this.pos) * (1 - Math.exp(-dt / 0.05)));
+    if (!next && this.pos >= stop - 1e-6) { this.reachEnd(now, stop); return; }
+    const waiting = !!next && limit - this.pos < 0.02 * v;
+    if (waiting !== this.waiting) { this.waiting = waiting; this.emit(waiting ? { type: 'waiting', notes: this.expected() } : { type: 'resumed' }); }
+    this.sendSounds(now, Math.min(stop - 1e-6, next ? limit - 1e-6 : Infinity, this.pos + (this.lookaheadMs / 1000) * v));
+  }
+  private get stopSec() { const l = this.settings.loop; return l ? Math.min(this.tempo.toSec(l.to), this.endSecond) : this.endSecond; }
+
+  private follow(pitch: number, at: number): Note | null {
+    let f = this.follower!;
+    // Straight from the last note of a loop into its first one.
+    const loop = this.settings.loop;
+    if (loop && f.at === this.steps.length - 1 && this.steps[0]?.notes.some(n => n.pitch === pitch) && !this.steps[f.at].notes.some(n => n.pitch === pitch && !this.steps[f.at].got.has(n.id))) {
+      this.reachEnd(at, this.stopSec);
+      if (!this.follower || this.settings.loop !== loop) return null;
+      f = this.follower;
+    }
+    const was = f.at, r = f.key(pitch, at);
+    if (f.at !== was) {
+      const s = this.steps[f.at];
+      this.begun = true;
+      if (r.jumped) {
+        this.closeUpTo(was);
+        for (let i = 0; i < this.steps.length; i++) { const x = this.steps[i]; if (i >= f.at) { x.closed = false; x.got.clear(); x.slips = 0; } else x.closed = true; }
+        this.trace.push({ sec: -1, t: at });
+        this.pos = s.sec; this.moveCursor(s.sec - 0.005);
+      } else if (f.at > was) {
+        for (let i = Math.max(0, was); i <= f.at; i++) for (const n of this.steps[i].notes) if (!this.steps[i].got.has(n.id)) { const k = this.loose.findIndex(x => x.pitch === n.pitch && at - x.at < 700); if (k >= 0) { this.loose.splice(k, 1); this.credit(i, n.pitch, at); } }
+        this.closeUpTo(f.at - 3);
+      }
+      this.trace.push({ sec: s.sec, t: at });
+      this.anchor = { sec: s.sec, t: at };
+      this.stepAt = f.at;
+      if (this.waiting) { this.waiting = false; this.emit({ type: 'resumed' }); }
+      // What the app plays together with this note, or was still about to play before it.
+      this.sendSounds(this.last, Math.min(s.sec + 1e-4, this.stopSec - 1e-6));
+    }
+    // Main note, neighbour, main note again: an ornament.
+    this.near = this.near.filter(x => !(x.back === pitch && at - x.at < 600));
+    const back = this.lastPitch; this.lastPitch = pitch;
+    if (r.heard === 'hit') {
+      // Written in both hands, it is still one key.
+      if (!this.credit(r.step, pitch, at)) this.loose.push({ pitch, at });
+      return this.steps[r.step].notes.find(x => x.pitch === pitch) ?? null;
+    }
+    this.loose.push({ pitch, at }); if (this.loose.length > 8) this.loose.shift();
+    // Trying a few keys before starting is not a mistake.
+    if (r.heard === 'wrong' && this.begun) this.emit({ type: 'wrong', pitch, tick: this.tick });
+    if (r.heard === 'near' && this.begun) this.near.push({ pitch, at, tick: this.tick, back });
+    return null;
+  }
+  private slips(now: number) {
+    while (this.near.length && now - this.near[0].at > 600) { const x = this.near.shift()!; if (!this.taken(x.pitch, x.at)) this.emit({ type: 'wrong', pitch: x.pitch, tick: x.tick }); }
+  }
+  /** Did a key that fitted nowhere find its note after all? */
+  private taken(pitch: number, at: number) { return !this.loose.some(x => x.pitch === pitch && x.at === at); }
+  /** False when the note was already there. */
+  private credit(step: number, pitch: number, at: number): boolean {
+    const s = this.steps[step]; let any = false;
+    if (!s.closed) for (const n of s.notes) if (n.pitch === pitch && !s.got.has(n.id)) { s.got.set(n.id, at); any = true; this.result({ note: n, verdict: 'good', deltaMs: 0, slips: 0 }); }
+    return any;
+  }
+  private closeUpTo(last: number) {
+    for (let i = Math.min(last, this.steps.length - 1); i >= 0 && !this.steps[i].closed; i--) {
+      const s = this.steps[i];
+      s.closed = true;
+      if (this.begun) for (const n of s.notes) if (!s.got.has(n.id)) this.result({ note: n, verdict: 'missed', deltaMs: 0, slips: 0 });
+    }
+  }
+  private moveCursor(sec: number) {
+    let lo = 0, hi = this.startSec.length; while (lo < hi) { const m = (lo + hi) >> 1; if (this.startSec[m] < sec) lo = m + 1; else hi = m; }
+    this.cursor = lo; this.sounded = sec;
   }
 
   private spans: { from: number; to: number }[] | null = null;
@@ -260,8 +386,9 @@ export class PracticeSession {
   }
 
   private sendSounds(now: number, upTo: number) {
-    const { speed, playOther, playMine, playBacking, mode } = this.settings;
-    const at = (sec: number) => now + ((sec - this.pos) * 1000) / speed;
+    const { playOther, playBacking, mode } = this.settings, speed = this.pace, playMine = this.settings.playMine && mode !== 'perform';
+    // When performing, whatever belongs to the note just struck sounds with it, even while the picture is still catching up.
+    const from = this.follower ? Math.max(this.pos, this.anchor.sec) : this.pos, at = (sec: number) => now + ((sec - from) * 1000) / speed;
     const notes = this.song.notes;
     while (this.cursor < notes.length && this.startSec[this.cursor] <= upTo + 1e-9) {
       const i = this.cursor++, n = notes[i];
@@ -271,7 +398,7 @@ export class PracticeSession {
       this.emit({ type: 'sound', note: n, at: at(this.startSec[i]), durMs: ((end - this.startSec[i]) * 1000) / speed, ringMs: ((Math.max(end, held ? held.to : 0) - this.startSec[i]) * 1000) / speed });
     }
     if (upTo > this.sounded) {
-      if (this.settings.metronome) for (const c of this.clicks) if (c.sec > this.sounded && c.sec <= upTo) this.emit({ type: 'click', at: at(c.sec), accent: c.accent, countIn: false });
+      if (this.settings.metronome && mode !== 'perform') for (const c of this.clicks) if (c.sec > this.sounded && c.sec <= upTo) this.emit({ type: 'click', at: at(c.sec), accent: c.accent, countIn: false });
       for (const p of this.pedals) for (const [s, down] of [[p.to, false], [p.from, true]] as const) if (s > this.sounded && s <= upTo) this.emit({ type: 'pedal', at: at(s), down });
       this.sounded = upTo;
     }
@@ -295,6 +422,7 @@ export class PracticeSession {
   noteOn(pitch: number, _vel: number, at: number): Note | null {
     const { mode, speed } = this.settings;
     if (!this.playing || mode === 'watch' || this.countIn > 0) return null;
+    if (this.follower) return this.follow(pitch, at);
     const sec = this.pos - ((this.last - at) / 1000) * speed;
     if (mode === 'wait') {
       const s = this.steps[this.stepAt];

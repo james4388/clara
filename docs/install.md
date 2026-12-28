@@ -17,7 +17,7 @@ if the Mac is on an older one, update it first or get an older Xcode from Apple'
 
 1. Get the code and open it. Paste this in Terminal:
    ```
-   git clone https://github.com/james4388/fallboard.git clara && open clara/ios/Clara.xcodeproj
+   git clone https://github.com/james4388/clara.git && open clara/ios/Clara.xcodeproj
    ```
    If it asks for a password, use **Code > Download ZIP** on the repository's page instead, then open
    `ios/Clara.xcodeproj`.
@@ -88,3 +88,4 @@ A page takes a while. On iPad it is slower than on Android, because there the re
 - **Songs on your piano:** once it is connected by Bluetooth or cable, Clara can play songs on the piano itself instead of the
   iPad or phone. Tap the piano's name at the top and choose **Your piano** next to **Songs play on**.
 - **Microphone:** for any piano. Tap **Start listening**. Put the device on the music stand and practise with **Wait for me**.
+  **Perform** works by microphone with clear, calm pieces. For dense or fast ones use Bluetooth or a cable.

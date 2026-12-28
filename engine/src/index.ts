@@ -7,6 +7,7 @@ export * from './hands.ts';
 export * from './fingering.ts';
 export * from './theory.ts';
 export * from './notation.ts';
+export * from './follow.ts';
 export * from './practice.ts';
 export * from './score.ts';
 export * from './coach.ts';

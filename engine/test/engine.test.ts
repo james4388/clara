@@ -259,3 +259,90 @@ test('pedal: notes ring to the lift, keys do not', () => {
   assert.deepEqual(got, [[600, 2400], [600, 1800], [600, 1200], [600, 600]]);
   assert.ok(p.pedalAt(1) && !p.pedalAt(2.5));
 });
+
+// ---- Perform: the music follows the player
+
+/** Plays a list of [pitch, ms after the one before] into a session in perform mode, drawing at 60 frames a second. */
+function perform(s: fb.Song, keys: [number, number][], settings: Partial<fb.PracticeSettings> = {}, from = 0) {
+  const p = new fb.PracticeSession(s, { mode: 'perform', ...settings }), log = { good: 0, missed: 0, wrong: [] as number[], sounds: [] as { pitch: number; at: number }[], ended: 0, loops: 0, back: 0, p, now: 0 };
+  p.on(e => { if (e.type === 'result') { if (e.result.verdict === 'good') log.good++; else log.missed++; } if (e.type === 'wrong') log.wrong.push(e.pitch); if (e.type === 'sound') log.sounds.push({ pitch: e.note.pitch, at: e.at }); if (e.type === 'ended') log.ended++; if (e.type === 'loop') log.loops++; });
+  if (from) p.seek(from);
+  p.play(0); let now = 0, at = 500, sec = p.sec;
+  const until = (t: number) => { while (now + 16 < t) { now += 16; p.advance(now); if (p.sec < sec - 1e-9) log.back++; sec = p.sec; } };
+  for (const [pitch, after] of keys) { at += after; until(at); p.noteOn(pitch, 80, at); sec = p.sec; }
+  log.now = at; until(at + 3000);
+  return log;
+}
+const line = (text: string, hand: 'R' | 'L' = 'R', s = fb.emptySong()) => { fb.writeLine(s, hand, text); return s; };
+const pitches = (s: fb.Song, hand?: 'R' | 'L') => s.notes.filter(n => !hand || n.hand === hand).sort((a, b) => a.start - b.start || a.pitch - b.pitch).map(n => n.pitch);
+const TUNE = 'c4:1 e4 g4 c5 b4 g4 d4 f4 a4 g4 e4 c4 f4 d4 b3 c4:2';
+
+test('perform: any speed, pauses and rushes, all notes right, nothing late', () => {
+  const s = line(TUNE), all = pitches(s);
+  for (const gap of [(i: number) => 600, (i: number) => 150 + 40 * i, (i: number) => (i === 7 ? 6000 : 300), (i: number) => (i % 2 ? 250 : 900)]) {
+    const r = perform(s, all.map((x, i) => [x, gap(i)]));
+    assert.deepEqual([r.good, r.missed, r.wrong.length, r.ended, r.back], [all.length, 0, 0, 1, 0]);
+  }
+});
+
+test('perform: the roll takes the player\'s speed and rests at the next note', () => {
+  const s = line('c4:1 d4 e4 f4 g4 a4 b4 c5 d5 e5 f5 g5 a5 b5 c6'), all = pitches(s); // 600 ms each as written
+  const p = new fb.PracticeSession(s, { mode: 'perform' }); p.play(0); let now = 0;
+  for (let i = 0; i < 10; i++) { for (const t = i * 300; now < t; now += 10) p.advance(now); p.noteOn(all[i], 80, now); }
+  assert.ok(p.pace > 1.8 && p.pace < 2.2, `pace ${p.pace}`);
+  const a = p.sec; for (const t = now + 150; now < t; now += 10) p.advance(now);
+  assert.ok(p.sec - a > 0.2 && p.sec - a < 0.4, `moved ${p.sec - a}`);
+  for (const t = now + 3000; now < t; now += 10) p.advance(now);
+  assert.ok(p.waiting && p.sec <= 6.0001 && p.sec > 5.9, `rests at ${p.sec}`);
+});
+
+test('perform: rolled chords, a wrong key, an extra one, a skipped note', () => {
+  const s = line('c4+e4+g4:1 f4+a4+c5 g4+b4+d5 c4+e4+g4 d4+f4+a4 g4+b4+d5 c4+g4+c5:2'), all = pitches(s);
+  const rolled = all.map((x, i): [number, number] => [x, i % 3 ? 70 : 500]);
+  assert.deepEqual([perform(s, rolled).good, perform(s, rolled).wrong], [21, []]);
+  const slip = [...rolled]; slip.splice(9, 0, [54, 400]); const w = perform(s, slip);
+  assert.deepEqual([w.good, w.missed, w.wrong], [21, 0, [54]]);
+  const gone = rolled.filter((_, i) => i !== 10), g = perform(s, gone);
+  assert.deepEqual([g.good, g.missed, g.wrong.length, g.ended], [20, 1, 0, 1]);
+  const t = line(TUNE), notes = pitches(t).map((x): [number, number] => [x, 350]); notes.splice(6, 1); const k = perform(t, notes);
+  assert.deepEqual([k.good, k.missed, k.wrong.length, k.ended], [15, 1, 0, 1]);
+});
+
+test('perform: a neighbour hit by accident is wrong, a trill is not', () => {
+  const s = line(TUNE), notes = pitches(s).map((x): [number, number] => [x, 350]);
+  const slip = [...notes]; slip.splice(5, 0, [78, 200], [66, 120]); assert.deepEqual(perform(s, slip).wrong, [78, 66]);
+  const trill = [...notes]; trill.splice(6, 0, [69, 90], [67, 90], [69, 90], [67, 90], [69, 90], [67, 90]); const r = perform(s, trill);
+  assert.deepEqual([r.good, r.missed, r.wrong], [16, 0, []]);
+});
+
+test('perform: repeated notes stay in step', () => {
+  const s = line('c4:1/2 c4 c4 c4 d4 d4 d4 d4 e4 e4 c4 c4 g4 g4 g4 c4:2'), r = perform(s, pitches(s).map((x, i) => [x, i % 3 ? 180 : 260]));
+  assert.deepEqual([r.good, r.missed, r.wrong.length, r.ended], [16, 0, 0, 1]);
+});
+
+test('perform: going back a few bars and skipping ahead are followed', () => {
+  const text = 'c4:1 e4 g4 c5 b4 g4 d4 f4 a4 f4 e4 c4 g4 b4 d5 f5 e5 c5 a4 f4 d4 b3 g3 b3 c4 g4 e4 c5 a4 e4 f4 d4 g4 e4 a4 c5 d5 b4 g4 f4 e4 d4 b3 c4', s = line(text), all = pitches(s);
+  const go = (parts: [number, number][]) => { const keys: [number, number][] = parts.flatMap(([a, b]) => all.slice(a, b).map((x): [number, number] => [x, 300])); return perform(s, keys); };
+  for (const parts of [[[0, 30], [14, 44]], [[0, 12], [24, 44]]] as [number, number][][]) { const r = go(parts); assert.equal(r.ended, 1); assert.ok(r.wrong.length < 10, `wrong ${r.wrong.length}`); }
+});
+
+test('perform: the other hand is played for you, at your speed', () => {
+  const s = line('c5:1 d5 e5 f5 g5 a5 b5 c6'); fb.writeLine(s, 'L', 'c3:1/2 e3 g3 e3 d3 f3 a3 f3 c3 e3 g3 e3 g2 b2 d3 c3');
+  const r = perform(s, pitches(s, 'R').map(x => [x, 300]), { hands: 'R' });
+  assert.equal(r.good, 8); assert.equal(r.sounds.length, 16); assert.ok(r.sounds.every((x, i) => !i || x.at >= r.sounds[i - 1].at - 65));
+  // Notes on the beat come with the player's key, those between fall between.
+  for (let i = 3; i < 8; i++) { const key = 500 + 300 * (i + 1); assert.ok(Math.abs(r.sounds[i * 2].at - key) < 45, `beat ${i}: ${r.sounds[i * 2].at - key}`); if (i < 7) assert.ok(r.sounds[i * 2 + 1].at > key + 60 && r.sounds[i * 2 + 1].at < key + 260); }
+});
+
+test('perform: starts anywhere, loops, and never judges a key before the start', () => {
+  const s = line(TUNE), all = pitches(s), ppq = s.ppq;
+  const mid = perform(s, [[61, 100], ...all.slice(8).map((x): [number, number] => [x, 300])], {}, ppq * 8); assert.deepEqual([mid.good, mid.missed, mid.wrong.length, mid.ended], [8, 0, 0, 1]);
+  const loop = perform(s, [...all.slice(4, 8), ...all.slice(4, 8), ...all.slice(4, 8)].map(x => [x, 280]), { loop: { from: ppq * 4, to: ppq * 8 } });
+  assert.deepEqual([loop.good, loop.missed, loop.wrong.length, loop.loops, loop.ended], [12, 0, 0, 3, 0]);
+});
+
+test('perform: the speed curve shows what the player did', () => {
+  const s = line(TUNE), r = perform(s, pitches(s).map((x, i) => [x, i < 8 ? 300 : 1200]));
+  const c = fb.speedCurve(r.p.trace, r.p.bars.map(b => ({ from: r.p.tempo.toSec(b.start), to: r.p.tempo.toSec(b.end) })));
+  assert.ok(Math.abs(c[0]! - 2) < 0.05 && Math.abs(c[2]! - 0.5) < 0.05, String(c));
+});

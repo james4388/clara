@@ -1,7 +1,7 @@
 # Clara
 
-A piano practice app for iPad and Android. Notes fall onto a keyboard or show as sheet music, the music can wait for you, and the app
-hears your piano over Bluetooth, by cable or through the microphone. A photo of printed music becomes a song to practise.
+A piano practice app for iPad and Android. Notes fall onto a keyboard or show as sheet music, the music can wait for you or
+follow your own speed, and the app hears your piano over Bluetooth, by cable or through the microphone. A photo of printed music becomes a song to practise.
 
 - **Try it now:** `npm install && npm run build && npm run serve`, then open the address it prints.
 - **Put it on an iPad, phone or tablet:** [docs/install.md](docs/install.md)
@@ -43,9 +43,9 @@ start, permissions, microphone, camera, files and back gesture in Robolectric, a
 photos and 20 clean pages with known notes, the download and the Android reader's Java code on a computer, and the iPad's way of
 reading in WebKit, from the same private address the iPad shell uses.
 
-On a real iPad (iPadOS 18, Swift Playground) Clara runs and gets the right notes from a Bluetooth piano.
+On a real iPad (iPadOS 18, Swift Playground) Clara runs, gets the right notes from a Bluetooth piano and plays songs on it.
 
-Not tested yet: playing songs on a real piano (tried with a stand-in that keeps count of every key), the microphone in a real room,
+Not tested yet: Perform with a real person playing (tried with recorded concert performances), the microphone in a real room,
 `android/` in Android Studio, and anything on a real Android phone. How long a page takes to scan on a phone or an iPad is not known yet.
 
 Credits and licences: [THIRD_PARTY.md](THIRD_PARTY.md).
