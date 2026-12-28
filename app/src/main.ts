@@ -1,0 +1,28 @@
+import { applyTheme, settings, sound } from './app.ts';
+import { toast } from './dom.ts';
+import { editorView } from './editor.ts';
+import { importFile, libraryView, loadStored } from './library.ts';
+import type { OpenSong } from './library.ts';
+import { fromB64, native, onNative } from './platform.ts';
+import { playerView } from './player.ts';
+
+const root = document.getElementById('app')!;
+let view: { el: HTMLElement; leave(): void } | null = null;
+function show(v: { el: HTMLElement; leave(): void }) { root.replaceChildren(v.el); view = v; }
+function leave() { view?.leave(); view = null; document.querySelectorAll('.scrim').forEach(e => e.remove()); }
+function library() { leave(); show(libraryView(player)); }
+function player(s: OpenSong) { leave(); show(playerView(s, library, editor)); }
+function editor(s: OpenSong, tick: number) { leave(); show(editorView(s, tick, player)); }
+
+applyTheme();
+library();
+addEventListener('pointerdown', () => sound.unlock(), { once: true });
+document.addEventListener('gesturestart', e => e.preventDefault());
+// Files dropped on the page or sent to the app from Files or Mail.
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) await openFile(f.name, new Uint8Array(await f.arrayBuffer())); });
+onNative(m => { if (m.type === 'open') void openFile(m.name, fromB64(m.data)); });
+async function openFile(name: string, data: Uint8Array) { try { const s = await importFile(name, data); player({ id: s.id, song: loadStored(s) }); } catch (e) { toast((e as Error).message, 5000); } }
+native('hello');
+// For the automated screen checks.
+(window as unknown as { __fb: unknown }).__fb = { player, library, editor, settings };

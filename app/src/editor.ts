@@ -1,0 +1,175 @@
+/** Note editor: time runs left to right, pitch goes up. */
+import { Editor, PracticeSession, autoFinger, buildBars, noteLabel, songKeys, keyAt, writeMidi } from '../../engine/src/index.ts';
+import type { Hand, Note, Song } from '../../engine/src/index.ts';
+import { input, onTheme, palette, sound } from './app.ts';
+import { h, icon, segmented, toast } from './dom.ts';
+import { FONT, isBlack } from './fall.ts';
+import type { OpenSong } from './library.ts';
+import { putSong } from './store.ts';
+import { songTimes } from '../../engine/src/index.ts';
+
+type Tool = 'pan' | 'select' | 'add';
+
+export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong) => void): { el: HTMLElement; leave(): void } {
+  const song: Song = structuredClone(open.song);
+  const ed = new Editor(song);
+  const { ppq } = song;
+  let keys = songKeys(song), bars = buildBars(song.meters, ppq, song.endTick);
+  let tool: Tool = 'select', grid = ppq / 4, addHand: Hand = 'R', addLen = ppq;
+  const sel = new Set<number>();
+  let x0 = 0, y0 = 0, sx = 0.13, sy = 15; // scroll in px, px per tick, px per semitone
+  let W = 0, H = 0;
+  let session: PracticeSession | null = null;
+  const KEYW = 46, RULER = 26;
+
+  const canvas = h('canvas.roll'), g = canvas.getContext('2d')!;
+  const X = (t: number) => KEYW + t * sx - x0, T = (x: number) => (x - KEYW + x0) / sx;
+  const Y = (p: number) => RULER + (108 - p) * sy - y0, P = (y: number) => 108 - Math.floor((y - RULER + y0) / sy);
+
+  const actions = h('div.edacts');
+  const toolSeg = segmented<Tool>('Tool', [['pan', 'Move around'], ['select', 'Select'], ['add', 'Add notes']], tool, v => { tool = v; showActs(); });
+  const undo = h('button.ib', { 'aria-label': 'Undo', onclick: () => { ed.undo(); changed(); } }, icon('undo')), redo = h('button.ib', { 'aria-label': 'Redo', onclick: () => { ed.redo(); changed(); } }, icon('redo'));
+  const playBtn = h('button.ib', { 'aria-label': 'Play from here', onclick: () => play() }, icon('play'));
+  const saveBtn = h('button.primary', { onclick: () => { void save(); } }, 'Save');
+  const el = h('main.editor',
+    h('header.bar', h('button.ib', { 'aria-label': 'Back without saving', onclick: () => leaveAsk() }, icon('back')), h('div.title', h('strong', song.title), h('small', 'Editing')), toolSeg, playBtn, undo, redo, saveBtn),
+    canvas, actions);
+
+  let asked = false;
+  function leaveAsk() { if (ed.dirty && !asked) { asked = true; toast('Your changes are not saved. Tap back again to drop them.', 4000); setTimeout(() => { asked = false; }, 4000); return; } done(open); }
+  async function save() {
+    const id = open.id.startsWith('my-') ? open.id : 'my-' + open.id;
+    await putSong({ id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: songTimes(song).tempo.toSec(song.endTick), hasFingers: true });
+    toast(id === open.id ? 'Saved.' : 'Saved as your own copy. The original is unchanged.');
+    done({ id, song });
+  }
+  function changed() { for (const id of [...sel]) if (!song.notes.some(n => n.id === id)) sel.delete(id); keys = songKeys(song); bars = buildBars(song.meters, ppq, song.endTick); showActs(); draw(); }
+
+  const b = (label: string, f: () => void, ic?: string, cls = '') => h('button.act', { type: 'button', class: cls, onclick: () => { f(); changed(); }, 'aria-label': label }, ic ? icon(ic, 19) : null, ic ? null : label);
+  const grids: [string, string][] = [[String(ppq), '1/4'], [String(ppq / 2), '1/8'], [String(ppq / 4), '1/16'], [String(ppq / 3), 'triplet']];
+  function showActs() {
+    undo.toggleAttribute('disabled', !ed.canUndo); redo.toggleAttribute('disabled', !ed.canRedo);
+    const snap = h('div.grp', h('small', 'Grid'), segmented('Grid', grids, String(grid), v => { grid = Number(v); draw(); }));
+    if (tool === 'add') {
+      actions.replaceChildren(h('div.grp', h('small', 'New notes for'), segmented<Hand>('Hand', [['L', 'Left'], ['R', 'Right']], addHand, v => { addHand = v; })),
+        h('div.grp', h('small', 'Length'), segmented('Length', [[String(ppq / 4), '1/16'], [String(ppq / 2), '1/8'], [String(ppq), '1/4'], [String(ppq * 2), '1/2'], [String(ppq * 4), '1']], String(addLen), v => { addLen = Number(v); })), snap, h('p.hint', 'Tap an empty place to add a note.'));
+      return;
+    }
+    if (!sel.size) {
+      actions.replaceChildren(h('p.hint', tool === 'select' ? 'Tap a note, or drag a box around several.' : 'Drag to move, pinch to zoom.'),
+        h('div.grp', b('Select all', () => song.notes.forEach(n => n.hand && sel.add(n.id))), b('Left hand', () => song.notes.forEach(n => n.hand === 'L' && sel.add(n.id))), b('Right hand', () => song.notes.forEach(n => n.hand === 'R' && sel.add(n.id)))), snap);
+      return;
+    }
+    const list = song.notes.filter(n => sel.has(n.id)), one = list.length === 1 ? list[0] : null, k = keyAt(keys, list[0].start);
+    const same = <T,>(f: (n: Note) => T) => (list.every(n => f(n) === f(list[0])) ? f(list[0]) : null);
+    const hand = same(n => n.hand), fin = same(n => (n.fingerSource === 'auto' ? 0 : n.finger));
+    actions.replaceChildren(
+      h('strong.count', one ? noteLabel(one.pitch, 'octaves', k.fifths, k.minor) : `${list.length} notes`),
+      h('div.grp', h('small', 'Hand'), segmented('Hand', [['L', 'Left'], ['R', 'Right']], hand as string, v => { ed.setHand(sel, v as Hand); changed(); })),
+      h('div.grp', h('small', 'Finger'), segmented('Finger', [['0', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']], String(fin), v => { ed.setFinger(sel, Number(v)); changed(); })),
+      h('div.grp', h('small', 'Pitch'), b('Down', () => ed.move(sel, 0, -1)), b('Up', () => { ed.move(sel, 0, 1); hear(list[0]); })),
+      h('div.grp', h('small', 'Time'), b('Earlier', () => ed.move(sel, -grid, 0)), b('Later', () => ed.move(sel, grid, 0))),
+      h('div.grp', h('small', 'Length'), b('Shorter', () => ed.resize(sel, -grid, ppq / 16)), b('Longer', () => ed.resize(sel, grid))),
+      h('div.grp', b('Snap to grid', () => ed.quantize(sel, grid)), b('Delete', () => { ed.remove(sel); sel.clear(); }, 'trash', 'danger'), b('Done', () => sel.clear())), snap);
+  }
+  const hear = (n: { pitch: number; vel?: number }) => { sound.unlock(); sound.play(n.pitch, n.vel ?? 80, performance.now(), 350); };
+
+  // ---- drawing
+  let box: { x: number; y: number; x2: number; y2: number } | null = null, ghost: { dt: number; dp: number } | null = null;
+  function draw() {
+    const r = canvas.getBoundingClientRect(), d = Math.min(2.5, devicePixelRatio || 1);
+    if (!r.width) return;
+    W = r.width; H = r.height;
+    if (canvas.width !== Math.round(W * d) || canvas.height !== Math.round(H * d)) { canvas.width = Math.round(W * d); canvas.height = Math.round(H * d); }
+    y0 = Math.max(0, Math.min(y0, 88 * sy - (H - RULER))); x0 = Math.max(0, Math.min(x0, Math.max(0, song.endTick * sx - W * 0.4)));
+    const pal = palette(); g.setTransform(d, 0, 0, d, 0, 0);
+    g.fillStyle = pal.ground; g.fillRect(0, 0, W, H);
+    g.fillStyle = pal.ground2; for (let p = 21; p <= 108; p++) if (isBlack(p)) g.fillRect(KEYW, Y(p), W, sy);
+    g.fillStyle = pal.line; for (let p = 21; p <= 108; p++) if (p % 12 === 0 || p % 12 === 5) g.fillRect(KEYW, Y(p) + sy - 1, W, 1);
+    for (const br of bars) {
+      if (X(br.end) < KEYW || X(br.start) > W) continue;
+      if (grid * sx > 9) { g.fillStyle = pal.line; for (let t = br.start; t < br.end; t += grid) g.fillRect(X(t), RULER, 1, H); }
+      g.fillStyle = pal.bar; g.fillRect(X(br.start), 0, 1.5, H); g.fillStyle = pal.dim; g.font = `600 12px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(String(br.index + 1), X(br.start) + 5, RULER / 2);
+    }
+    g.save(); g.beginPath(); g.rect(KEYW, RULER, W, H); g.clip();
+    for (const n of song.notes) {
+      const s = sel.has(n.id), dt = s && ghost ? ghost.dt : 0, dp = s && ghost ? ghost.dp : 0;
+      const x = X(n.start + dt), w = Math.max(4, n.dur * sx - 1), y = Y(n.pitch + dp);
+      if (x + w < KEYW || x > W || y + sy < RULER || y > H) continue;
+      g.beginPath(); g.roundRect(x, y + 1, w, sy - 2, Math.min(4, w / 2)); g.fillStyle = n.hand === 'R' ? pal.R : n.hand === 'L' ? pal.L : pal.dim; g.globalAlpha = n.hand ? 1 : 0.35; g.fill(); g.globalAlpha = 1;
+      if (s) { g.lineWidth = 2.5; g.strokeStyle = pal.ink; g.stroke(); }
+      if (n.finger && w > 9 && sy >= 11) { g.font = `800 ${Math.min(13, sy - 3)}px ${FONT}`; g.fillStyle = pal.onNote; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(String(n.finger), x + 4, y + sy / 2 + 0.5); }
+    }
+    if (box) { g.fillStyle = pal.ink; g.globalAlpha = 0.1; g.fillRect(box.x, box.y, box.x2 - box.x, box.y2 - box.y); g.globalAlpha = 0.7; g.strokeStyle = pal.ink; g.lineWidth = 1; g.strokeRect(box.x, box.y, box.x2 - box.x, box.y2 - box.y); g.globalAlpha = 1; }
+    if (session) { g.fillStyle = pal.felt; g.fillRect(X(session.tick), RULER, 2, H); }
+    g.restore();
+    g.fillStyle = pal.white; g.fillRect(0, RULER, KEYW - 1, H);
+    for (let p = 21; p <= 108; p++) { const y = Y(p); if (y + sy < RULER || y > H) continue; if (isBlack(p)) { g.fillStyle = pal.black; g.fillRect(0, y, KEYW * 0.6, sy); } else { g.fillStyle = pal.whiteEdge; if (p % 12 === 0 || p % 12 === 5) g.fillRect(0, y + sy - 0.5, KEYW, 0.8); if (p % 12 === 0) { g.fillStyle = pal.keyInk; g.font = `600 11px ${FONT}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText('C' + (p / 12 - 1), KEYW - 6, y + sy / 2); } } }
+    g.fillStyle = pal.ground; g.fillRect(0, 0, KEYW, RULER);
+  }
+
+  // ---- touch
+  const at = (x: number, y: number) => { let best: Note | null = null; for (const n of song.notes) { const a = X(n.start), z = Math.max(a + 14, X(n.start + n.dur)); if (n.hand && x >= a - 5 && x <= z + 3 && y >= Y(n.pitch) - 4 && y <= Y(n.pitch) + sy + 4 && (!best || Math.abs(Y(n.pitch) + sy / 2 - y) < Math.abs(Y(best.pitch) + sy / 2 - y))) best = n; } return best; };
+  const pts = new Map<number, { x: number; y: number }>();
+  let mode: 'none' | 'pan' | 'box' | 'drag' | 'zoom' | 'key' = 'none', from = { x: 0, y: 0, x0: 0, y0: 0 }, hitNote: Note | null = null, moved = false, zoom = { dx: 1, dy: 1, sx, sy, t: 0, p: 0 };
+  const xy = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId); const p = xy(e); pts.set(e.pointerId, p);
+    if (pts.size === 2) { const [a, b2] = [...pts.values()]; mode = 'zoom'; box = null; ghost = null; const cx = (a.x + b2.x) / 2, cy = (a.y + b2.y) / 2; zoom = { dx: Math.max(30, Math.abs(a.x - b2.x)), dy: Math.max(30, Math.abs(a.y - b2.y)), sx, sy, t: T(cx), p: (cy - RULER + y0) / sy }; return; }
+    from = { ...p, x0, y0 }; moved = false; hitNote = at(p.x, p.y);
+    if (p.x < KEYW) { mode = 'key'; hear({ pitch: P(p.y) }); return; }
+    if (tool === 'select' && hitNote) { if (!sel.has(hitNote.id)) { if (!e.shiftKey) sel.clear(); sel.add(hitNote.id); hear(hitNote); showActs(); } mode = 'drag'; }
+    else mode = tool === 'select' ? 'box' : 'pan';
+    draw();
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; const p = xy(e); pts.set(e.pointerId, p);
+    if (mode === 'zoom' && pts.size === 2) {
+      const [a, b2] = [...pts.values()], cx = (a.x + b2.x) / 2, cy = (a.y + b2.y) / 2, dx = Math.abs(a.x - b2.x), dy = Math.abs(a.y - b2.y);
+      if (zoom.dx > 60) sx = Math.max(0.02, Math.min(1.2, zoom.sx * (Math.max(30, dx) / zoom.dx))); if (zoom.dy > 60) sy = Math.max(8, Math.min(34, zoom.sy * (Math.max(30, dy) / zoom.dy)));
+      x0 = zoom.t * sx - (cx - KEYW); y0 = zoom.p * sy - (cy - RULER); draw(); return;
+    }
+    const dx = p.x - from.x, dy = p.y - from.y; if (Math.hypot(dx, dy) > 6) moved = true; if (!moved) return;
+    if (mode === 'pan') { x0 = from.x0 - dx; y0 = from.y0 - dy; }
+    else if (mode === 'box') box = { x: Math.min(from.x, p.x), y: Math.min(from.y, p.y), x2: Math.max(from.x, p.x), y2: Math.max(from.y, p.y) };
+    else if (mode === 'drag') ghost = { dt: Math.round(dx / sx / grid) * grid, dp: -Math.round(dy / sy) };
+    draw();
+  });
+  const end = (e: PointerEvent) => {
+    if (!pts.delete(e.pointerId)) return; if (mode === 'zoom') { if (!pts.size) mode = 'none'; return; }
+    if (mode === 'box') { if (box) { const [t1, t2, p1, p2] = [T(box.x), T(box.x2), P(box.y2), P(box.y)]; if (!e.shiftKey) sel.clear(); for (const n of song.notes) if (n.hand && n.start < t2 && n.start + n.dur > t1 && n.pitch >= p1 && n.pitch <= p2) sel.add(n.id); } else sel.clear(); box = null; showActs(); }
+    else if (mode === 'drag' && ghost) { const q = ghost; ghost = null; ed.move(sel, q.dt, q.dp); if (q.dp) { const n = song.notes.find(n2 => sel.has(n2.id)); if (n) hear(n); } changed(); }
+    else if (mode === 'pan' && !moved && tool === 'add') { if (hitNote) { sel.clear(); sel.add(hitNote.id); tool = 'select'; toolSeg.set('select'); showActs(); } else { const t = Math.max(0, Math.floor(T(from.x) / grid) * grid), p = P(from.y); if (p >= 21 && p <= 108) { ed.add({ pitch: p, start: t, dur: addLen, hand: addHand }); hear({ pitch: p }); changed(); } } }
+    mode = 'none'; draw();
+  };
+  canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
+  canvas.addEventListener('wheel', e => { e.preventDefault(); if (e.ctrlKey) { const t = T(e.offsetX); sx = Math.max(0.02, Math.min(1.2, sx * Math.exp(-e.deltaY / 200))); x0 = t * sx - (e.offsetX - KEYW); } else { x0 += e.deltaX || (e.shiftKey ? e.deltaY : 0); if (!e.shiftKey) y0 += e.deltaY; } draw(); }, { passive: false });
+
+  // ---- listening back
+  let raf = 0;
+  function play() {
+    sound.unlock();
+    if (session) { stopPlay(); return; }
+    session = new PracticeSession(song, { mode: 'watch' }); const first = sel.size ? Math.min(...song.notes.filter(n => sel.has(n.id)).map(n => n.start)) : Math.max(0, T(KEYW + 4)); session.seek(first);
+    session.on(e => { if (e.type === 'sound') sound.play(e.note.pitch, e.note.vel, e.at, e.durMs); else if (e.type === 'ended') stopPlay(); });
+    session.play(performance.now()); playBtn.replaceChildren(icon('pause'));
+    const step = () => { if (!session) return; session.advance(performance.now()); if (!session) return; const x = X(session.tick); if (x > W * 0.8) x0 += (x - W * 0.3); draw(); raf = requestAnimationFrame(step); }; step();
+  }
+  function stopPlay() { session = null; cancelAnimationFrame(raf); sound.quiet(); playBtn.replaceChildren(icon('play')); draw(); }
+
+  const onKey = (e: KeyboardEvent) => {
+    if ((e.target as Element).closest('input,select')) return; const mod = e.metaKey || e.ctrlKey; let used = true;
+    if (mod && e.key.toLowerCase() === 'z') { if (e.shiftKey) ed.redo(); else ed.undo(); } else if (e.key === 'Backspace' || e.key === 'Delete') { ed.remove(sel); sel.clear(); }
+    else if (e.key === 'ArrowUp') ed.move(sel, 0, 1); else if (e.key === 'ArrowDown') ed.move(sel, 0, -1); else if (e.key === 'ArrowLeft') ed.move(sel, -grid, 0); else if (e.key === 'ArrowRight') ed.move(sel, grid, 0);
+    else if (/^[1-5]$/.test(e.key)) ed.setFinger(sel, Number(e.key)); else if (e.key === 'l') ed.setHand(sel, 'L'); else if (e.key === 'r' && !mod) ed.setHand(sel, 'R'); else used = false;
+    if (used) { e.preventDefault(); changed(); }
+  };
+  addEventListener('keydown', onKey);
+  const ro = new ResizeObserver(() => draw()); ro.observe(canvas);
+  const off = onTheme(draw);
+  input.to = { on: (p, v) => { hear({ pitch: p, vel: v }); }, off: () => {}, pedal: () => {} };
+  if (!song.notes.some(n => n.finger)) autoFinger(song);
+  { const near = song.notes.filter(n => n.hand && n.start >= startTick - ppq * 2 && n.start < startTick + ppq * 12), mid = near.length ? near.reduce((a, n) => a + n.pitch, 0) / near.length : 60; x0 = Math.max(0, startTick * sx - 60); requestAnimationFrame(() => { const r = canvas.getBoundingClientRect(); y0 = (108 - mid) * sy - r.height / 2; draw(); }); }
+  showActs();
+  return { el, leave() { stopPlay(); ro.disconnect(); off(); removeEventListener('keydown', onKey); input.to = null; } };
+}

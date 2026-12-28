@@ -40,7 +40,12 @@ export function songKeys(song: Song): KeyEvent[] {
     const inC = pitched.filter(n => [0, 2, 4, 5, 7, 9, 11].includes(n.pitch % 12)).length / Math.max(1, pitched.length);
     if (inC < 0.86) return [{ tick: 0, fifths: guess.fifths, minor: guess.minor }];
   }
-  const keys = song.keys.slice();
+  // Files rarely say minor. The notes do.
+  const keys = song.keys.map((k, i) => {
+    const until = song.keys[i + 1]?.tick ?? Infinity;
+    const g = findKey(pitched.filter(n => n.start >= k.tick && n.start < until));
+    return { ...k, minor: k.minor || (g.minor && g.fifths === k.fifths) };
+  });
   if (keys[0].tick > 0) keys.unshift({ ...keys[0], tick: 0 });
   return keys;
 }

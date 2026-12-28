@@ -21,7 +21,7 @@ export interface ScoreItem {
   pitches: ScorePitch[];
 }
 export interface ScoreStaff { clef: 'treble' | 'bass'; voices: ScoreItem[][] }
-export interface ScoreBar { bar: Bar; fifths: number; minor: boolean; right: ScoreStaff; left: ScoreStaff }
+export interface ScoreBar { /** Time signature to print here, or null when nothing changes or the bar is only a pickup. */ meter: { num: number; den: number } | null; bar: Bar; fifths: number; minor: boolean; right: ScoreStaff; left: ScoreStaff }
 export interface Score { bars: ScoreBar[]; ppq: number }
 
 interface QNote { n: Note; s: number; e: number }
@@ -81,8 +81,9 @@ export function buildScore(song: Song): Score {
   // Each hand has its own grid, so three against two prints as it should.
   const grids = { R: new Grid(song.notes.filter(n => n.hand === 'R'), bars, ppq), L: new Grid(song.notes.filter(n => n.hand === 'L'), bars, ppq) };
   const staves = { R: layHand(song, 'R', grids.R, ppq), L: layHand(song, 'L', grids.L, ppq) };
+  const meters = printedMeters(bars);
   const clef: Record<Hand, 'treble' | 'bass'> = { R: 'treble', L: 'bass' };
-  const out = bars.map(bar => {
+  const out = bars.map((bar, bi) => {
     const k = keyAt(keys, bar.start);
     const make = (h: Hand): ScoreStaff => {
       const here = staves[h].map(v => v.filter(q => q[0].s < bar.end && q[0].e > bar.start));
@@ -97,9 +98,28 @@ export function buildScore(song: Song): Score {
       const voices = here.filter(v => v.length).map(v => fillVoice(v, bar, k.fifths, k.minor, grids[h], ppq));
       return { clef: clef[h], voices: voices.length ? voices : [fillVoice([], bar, k.fifths, k.minor, grids[h], ppq)] };
     };
-    return { bar, fifths: k.fifths, minor: k.minor, right: make('R'), left: make('L') };
+    return { meter: meters[bi], bar, fifths: k.fifths, minor: k.minor, right: make('R'), left: make('L') };
   });
   return { bars: out, ppq };
+}
+
+/** Short stray bars (pickups, repeat joins) keep the signature around them. */
+function printedMeters(bars: Bar[]): ({ num: number; den: number } | null)[] {
+  const name = (b: Bar) => b.num + '/' + b.den, len = (b: Bar) => b.num / b.den;
+  const count = new Map<string, number>();
+  for (const b of bars) count.set(name(b), (count.get(name(b)) ?? 0) + 1);
+  let now = '';
+  return bars.map((b, i) => {
+    let show = b;
+    const main = bars.slice(i, i + 4).concat(bars.slice(Math.max(0, i - 3), i)).reduce((a, x) => ((count.get(name(x)) ?? 0) > (count.get(name(a)) ?? 0) ? x : a), b);
+    let run = 0;
+    for (let j = i; j < bars.length && name(bars[j]) === name(b); j++) run++;
+    for (let j = i - 1; j >= 0 && name(bars[j]) === name(b); j--) run++;
+    if (run < 3 && len(b) < len(main)) show = main;
+    if (name(show) === now) return null;
+    now = name(show);
+    return { num: show.num, den: show.den };
+  });
 }
 
 /** Snaps one hand to the grid and sorts its chords into at most two voices. */

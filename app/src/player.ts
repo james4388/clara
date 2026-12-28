@@ -1,0 +1,347 @@
+import { LessonRunner, PracticeSession, ScoreKeeper, autoFinger, assignParts, chordName, keyAt, planSong, songKeys, suggest, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
+import type { HandChoice, Mode, Note, PartRole, PracticeEvent, Song, Suggestion } from '../../engine/src/index.ts';
+import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, settings, sound, themeChanged } from './app.ts';
+import { h, icon, segmented, sheetPanel, toast, toggleRow } from './dom.ts';
+import { FallView } from './fall.ts';
+import type { FallOptions } from './fall.ts';
+import { SheetView } from './sheet.ts';
+import { connectPanel } from './library.ts';
+import type { OpenSong } from './library.ts';
+import { native, saveFile } from './platform.ts';
+import { addPractice, loadProgress, putSong, saveProgress } from './store.ts';
+
+const SPEEDS = [0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+
+export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenSong, tick: number) => void): { el: HTMLElement; leave(): void } {
+  let song = open.song;
+  const prog = loadProgress(open.id);
+  let session = new PracticeSession(song, { mode: 'watch', windowMs: settings.windowMs, ...prog.settings, loop: null });
+  let keeper = new ScoreKeeper(session.bars, prog.bars);
+  let keys = songKeys(song);
+  let lesson: LessonRunner | null = null;
+  let shift = 0;
+
+  const fallOpts = (): FallOptions => ({ labels: settings.labels, keyLabels: settings.keyLabels, fingers: settings.fingers, range: settings.range, zoom: settings.zoom, fifths: t => keyAt(keys, t) });
+  const fall = new FallView(fallOpts(), palette());
+  const sheet = new SheetView();
+  const live = h('div.live', { 'aria-live': 'off' });
+  const stage = h('div.stage', sheet.el, fall.canvas, live);
+
+  // ---- top bar
+  const devBtn = h('button.status', { type: 'button', onclick: () => connectPanel() });
+  const showDev = () => {
+    const on = midi.names.length > 0 || mic.state === 'on';
+    devBtn.replaceChildren(icon(midi.names.length ? 'plug' : mic.state === 'on' ? 'mic' : 'plug', 19), h('span', midi.names.length ? midi.names[0] : mic.state === 'on' ? 'Listening' : 'Connect piano'));
+    devBtn.classList.toggle('on', on);
+    // With the microphone, the app's own playing would be heard as the player's.
+    if (mic.state === 'on' && !midi.names.length && !mic.headphones && session.settings.playOther && !toldEcho) { toldEcho = true; session.update({ playOther: false }); toast('The app now stays quiet for the other hand, so it only hears you. Turn it back on in settings if you use headphones.', 6000); }
+  };
+  let toldEcho = false;
+  const viewSeg = segmented('View', [['fall', 'Notes'], ['both', 'Both'], ['sheet', 'Sheet']], settings.view, v => { settings.view = v; keepSettings(); applyView(); });
+  const title = h('div.title', h('strong', song.title), h('small', song.composer));
+  const top = h('header.bar', h('button.ib', { 'aria-label': 'Back to songs', onclick: () => goBack() }, icon('back')), title, viewSeg, devBtn,
+    h('button.ib', { 'aria-label': 'Guided practice', title: 'Guided practice', onclick: () => lessonPanel() }, icon('steps')),
+    h('button.ib', { 'aria-label': 'Edit notes', title: 'Edit notes', onclick: () => { stop(); goEdit({ id: open.id, song }, session.tick); } }, icon('edit')),
+    h('button.ib', { 'aria-label': 'Settings', onclick: () => settingsPanel() }, icon('gear')));
+
+  // ---- timeline
+  const map = h('canvas.map', { 'aria-label': 'Song map. Drag to move, or drag the loop handles.' });
+  const hA = h('button.grip.a', { type: 'button', 'aria-label': 'Loop start' }), hB = h('button.grip.b', { type: 'button', 'aria-label': 'Loop end' }), pos = h('div.pos');
+  const timeline = h('div.timeline', map, hA, hB, pos);
+
+  // ---- transport
+  const playBtn = h('button.play', { type: 'button', 'aria-label': 'Play', onclick: () => toggle() }, icon('play', 28));
+  const handSeg = segmented<HandChoice>('Hands to practise', [['L', 'Left'], ['both', 'Both'], ['R', 'Right']], session.settings.hands, v => { set({ hands: v }); });
+  const modeSeg = segmented<Mode>('How to practise', [['watch', 'Watch'], ['wait', 'Wait for me'], ['flow', 'In time']], session.settings.mode, v => { setMode(v); });
+  const speedOut = h('button.speed', { type: 'button', 'aria-label': 'Speed, tap for 100%', onclick: () => speed(1) });
+  const loopBtn = h('button.tog', { type: 'button', onclick: () => toggleLoop() }, icon('loop', 20), 'Loop');
+  const metBtn = h('button.tog', { type: 'button', onclick: () => set({ metronome: !session.settings.metronome }) }, icon('metronome', 20), 'Click');
+  const transport = h('footer.transport',
+    h('div.grp', h('button.ib', { 'aria-label': 'Back to start', onclick: () => { seek(session.settings.loop?.from ?? 0); } }, icon('restart')), playBtn),
+    modeSeg, handSeg,
+    h('div.grp.sp', h('button.ib', { 'aria-label': 'Slower', onclick: () => stepSpeed(-1) }, icon('minus', 20)), speedOut, h('button.ib', { 'aria-label': 'Faster', onclick: () => stepSpeed(1) }, icon('plus', 20))),
+    h('div.grp', loopBtn, metBtn));
+
+  const lessonBar = h('div.lessonbar', { hidden: true });
+  const el = h('main.player', top, stage, lessonBar, timeline, transport);
+
+  // ---- session wiring
+  let startedAt = 0, playedMs = 0;
+  const wire = () => session.on(onEvent);
+  let unwire = wire();
+  function onEvent(e: PracticeEvent) {
+    switch (e.type) {
+      case 'sound':
+        if (settings.speakThroughPiano && midi.names.length) {
+          const w = Math.max(0, e.at - performance.now());
+          setTimeout(() => midi.send([0x90, e.note.pitch, e.note.vel]), w); setTimeout(() => midi.send([0x80, e.note.pitch, 0]), w + e.durMs);
+        } else sound.play(e.note.pitch, e.note.vel, e.at, e.durMs);
+        setTimeout(() => { fall.sounding.set(e.note.pitch, { hand: e.note.hand, until: performance.now() + Math.max(90, e.durMs - 25) }); }, Math.max(0, e.at - performance.now()));
+        hearing.own(e.note.pitch, Math.max(0, e.at - performance.now()) + 320);
+        break;
+      case 'click': sound.click(e.at, e.accent); break;
+      case 'pedal': sound.setPedal(e.down); break;
+      case 'result': {
+        keeper.add(e.result);
+        const v = e.result.verdict, cls = v === 'missed' ? 'missed' : v === 'good' ? 'hit' : v;
+        fall.mark(e.result.note.id, cls); sheet.mark(e.result.note.id, cls);
+        showLive(v);
+        mapDirty = true;
+        break;
+      }
+      case 'wrong': keeper.addWrong(); break;
+      case 'loop':
+        fall.clearMarks(session.settings.loop?.from, session.settings.loop?.to); sheet.clearMarks();
+        if (!lesson && session.settings.ramp && session.settings.mode !== 'watch') toast(e.clean ? `Clean. Now ${Math.round(e.speed * 100)}%` : 'Once more at this speed', 1500);
+        break;
+      case 'speed': showState(); break;
+      case 'seek': sheet.update(session.tick, false); break;
+      case 'ended': stopClock(); showState(); if (!lesson && session.settings.mode !== 'watch' && keeper.total) resultsPanel(); break;
+    }
+  }
+  function showLive(v: string) {
+    if (session.settings.mode !== 'flow') { live.textContent = keeper.streak >= 5 ? `${keeper.streak} in a row` : ''; live.className = 'live'; return; }
+    live.textContent = v === 'good' ? (keeper.streak >= 5 ? `${keeper.streak} in a row` : 'Good') : v === 'early' ? 'Early' : v === 'late' ? 'Late' : 'Missed';
+    live.className = 'live ' + v;
+  }
+
+  // ---- keys from piano, microphone or touch
+  const take = (p: number, v: number, at: number, touch = false) => {
+    if (touch) { sound.unlock(); sound.play(p, v, performance.now(), 0); }
+    const n = session.noteOn(p, v, at);
+    const judged = session.playing && session.settings.mode !== 'watch' && !session.countingIn;
+    fall.held.set(p, n ? (n.hand as 'R' | 'L') : judged && !chordAlready(p) ? (mic.state === 'on' && !midi.names.length && !touch ? 'free' : 'wrong') : 'free');
+  };
+  const chordAlready = (p: number) => { const h = fall.held.get(p); return h === 'R' || h === 'L'; };
+  const release = (p: number) => { fall.held.delete(p); };
+  input.to = { on: (p, v, t) => take(p, v, t), off: p => release(p), pedal: () => {} };
+
+  // Touch: keys play, the note area scrubs, a tap on a still note edits it.
+  const touches = new Map<number, { key: number | null; y: number; tick: number; moved: boolean; sec: number }>();
+  const c = fall.canvas;
+  let pinch = 0;
+  c.addEventListener('pointerdown', e => {
+    c.setPointerCapture(e.pointerId);
+    const r = c.getBoundingClientRect(), k = fall.keyAt(e.clientX - r.left, e.clientY - r.top);
+    touches.set(e.pointerId, { key: k, y: e.clientY, tick: session.tick, moved: false, sec: session.sec });
+    if (k !== null) take(k, 80, performance.now(), true);
+    if (touches.size === 2 && [...touches.values()].every(t => t.key === null)) pinch = spread();
+  });
+  const pts = new Map<number, number>();
+  const spread = () => { const v = [...pts.values()]; return v.length > 1 ? Math.abs(v[0] - v[1]) : 0; };
+  c.addEventListener('pointermove', e => {
+    pts.set(e.pointerId, e.clientY);
+    const t = touches.get(e.pointerId); if (!t) return;
+    const r = c.getBoundingClientRect();
+    if (t.key !== null) { const k = fall.keyAt(e.clientX - r.left, e.clientY - r.top); if (k !== t.key) { release(t.key); sound.off(t.key); t.key = k; if (k !== null) take(k, 80, performance.now(), true); } return; }
+    if (touches.size === 2) { const s = spread(); if (pinch && s > 40) { settings.zoom = Math.max(0.4, Math.min(3, settings.zoom * (s / pinch))); pinch = s; refreshOpts(); } else pinch = s; t.moved = true; return; }
+    const dy = e.clientY - t.y;
+    if (Math.abs(dy) > 7 || t.moved) { if (!t.moved && session.playing) stop(); t.moved = true; session.seek(session.tempo.toTick(Math.max(0, t.sec + dy / fall.pps))); }
+  });
+  const up = (e: PointerEvent) => {
+    pts.delete(e.pointerId);
+    const t = touches.get(e.pointerId); if (!t) return; touches.delete(e.pointerId);
+    if (t.key !== null) { release(t.key); sound.off(t.key); return; }
+    if (t.moved) { keepSettings(); return; }
+    const r = c.getBoundingClientRect();
+    if (session.playing) { stop(); return; }
+    const n = fall.noteAt(e.clientX - r.left, e.clientY - r.top);
+    if (n) quickEdit(n); else toggle();
+  };
+  c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+  sheet.onBar = b => { seek(session.bars[b].start); };
+
+  // ---- actions
+  function toggle() { sound.unlock(); if (session.playing) stop(); else start(); }
+  function start() {
+    if (session.settings.mode !== 'watch' && !midi.names.length && mic.state !== 'on' && !toldConnect) { toldConnect = true; toast('Play on the keys below, or connect your piano at the top.', 4500); }
+    if (session.tick >= song.endTick - 1 && !session.settings.loop) newRun();
+    session.play(performance.now()); startedAt = performance.now(); native('awake', { on: true }); showState();
+  }
+  let toldConnect = false;
+  function stopClock() { if (startedAt) { const ms = performance.now() - startedAt; playedMs += ms; addPractice(ms); startedAt = 0; } native('awake', { on: false }); save(); }
+  function stop() { session.pause(); sound.quiet(); sound.setPedal(false); if (settings.speakThroughPiano) midi.send([0xb0, 123, 0]); fall.sounding.clear(); stopClock(); showState(); }
+  function seek(t: number) { sound.quiet(); fall.sounding.clear(); session.seek(t); if (!session.settings.loop && t === 0) newRun(); }
+  function newRun() { keeper = new ScoreKeeper(session.bars, prog.bars); fall.clearMarks(); sheet.clearMarks(); live.textContent = ''; }
+  function set(p: Parameters<PracticeSession['update']>[0]) { session.update(p); showState(); mapDirty = true; save(); }
+  function setMode(m: Mode) { newRun(); sound.quiet(); set({ mode: m }); }
+  function speed(v: number) { set({ speed: v }); }
+  function stepSpeed(d: number) { const s = session.settings.speed; const next = d > 0 ? SPEEDS.find(x => x > s + 0.001) : [...SPEEDS].reverse().find(x => x < s - 0.001); if (next) speed(next); }
+  function toggleLoop() {
+    if (session.settings.loop) { session.update({ loop: null }); }
+    else { const i = Math.max(0, session.bars.findIndex(b => b.end > session.tick + 1)); session.update({ loop: { from: session.bars[i].start, to: session.bars[Math.min(session.bars.length - 1, i + 3)].end } }); toast('Drag the two handles below to choose the bars.', 2600); }
+    newRun(); sheet.refreshLoop(); showState(); mapDirty = true;
+  }
+  function practise(s: Suggestion) {
+    const mode: Mode = s.reason === 'timing' ? 'flow' : 'wait';
+    session.update({ loop: { from: session.bars[s.fromBar].start, to: session.bars[s.toBar].end }, hands: s.hands, speed: s.speed, mode, ramp: true, rampTo: Math.max(1, session.settings.rampTo) });
+    session.seek(session.bars[s.fromBar].start); newRun(); sheet.refreshLoop(); showState(); mapDirty = true; start();
+  }
+  const save = () => { prog.lastTick = session.tick; prog.practised += playedMs; playedMs = 0; const { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, ramp, rampTo } = session.settings; prog.settings = { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, ramp, rampTo }; saveProgress(open.id, prog); };
+
+  function showState() {
+    const s = session.settings;
+    playBtn.replaceChildren(icon(session.playing ? 'pause' : 'play', 28)); playBtn.setAttribute('aria-label', session.playing ? 'Pause' : 'Play');
+    speedOut.textContent = `${Math.round(s.speed * 100)}%`;
+    handSeg.set(s.hands); modeSeg.set(s.mode);
+    loopBtn.setAttribute('aria-pressed', String(!!s.loop)); metBtn.setAttribute('aria-pressed', String(s.metronome));
+    placeGrips();
+  }
+  function applyView() { stage.dataset.view = settings.view; viewSeg.set(settings.view); sheet.scale = settings.view === 'both' ? 0.92 : 1.12; requestAnimationFrame(() => { fall.resize(); sheet.layout(true); sheet.update(session.tick, false); }); }
+  function refreshOpts() { fall.opts = fallOpts(); fall.pal = palette(); fall.layout(); }
+  function look() { refreshOpts(); sheet.ink = palette().ink; sheet.fingers = settings.fingers; sheet.layout(true); mapDirty = true; }
+
+  function load(s: Song) {
+    const { settings: st } = session, tick = session.tick;
+    unwire(); song = s; open.song = s; keys = songKeys(s);
+    session = new PracticeSession(s, { ...st, loop: null }); unwire = wire();
+    keeper = new ScoreKeeper(session.bars, prog.bars);
+    fall.setSong(s, session); sheet.setSong(s, session); session.seek(tick); look(); showState();
+  }
+
+  // ---- timeline drawing and dragging
+  let mapDirty = true;
+  function drawMap() {
+    const r = map.getBoundingClientRect(), d = Math.min(2, devicePixelRatio); if (!r.width) return;
+    if (map.width !== Math.round(r.width * d) || map.height !== Math.round(r.height * d)) { map.width = Math.round(r.width * d); map.height = Math.round(r.height * d); }
+    const g = map.getContext('2d')!, pal = palette(); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+    const W = r.width, H = r.height, end = session.endSecond || 1, X = (t: number) => (session.tempo.toSec(t) / end) * W;
+    let lo = 127, hi = 0; for (const n of song.notes) if (n.hand) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
+    // Bars that need work show as a warm floor under the notes.
+    session.bars.forEach(b => { const st = prog.bars[b.index]; const t = Math.max(trouble(st?.L) ?? -1, trouble(st?.R) ?? -1); if (t < 0) return; g.fillStyle = t < 0.12 ? pal.L : t < 0.35 ? pal.good : pal.wrong; g.globalAlpha = 0.8; g.fillRect(X(b.start) + 0.5, H - 4, Math.max(1, X(b.end) - X(b.start) - 1), 4); g.globalAlpha = 1; });
+    for (const n of song.notes) if (n.hand) { g.fillStyle = n.hand === 'R' ? pal.R : pal.L; g.fillRect(X(n.start), 3 + (1 - (n.pitch - lo) / Math.max(1, hi - lo)) * (H - 13), Math.max(1.4, X(n.start + n.dur) - X(n.start) - 0.5), 2.2); }
+    const l = session.settings.loop; if (l) { g.fillStyle = pal.ground; g.globalAlpha = 0.66; g.fillRect(0, 0, X(l.from), H); g.fillRect(X(l.to), 0, W, H); g.globalAlpha = 1; }
+    mapDirty = false;
+  }
+  const mapX = (t: number) => (session.tempo.toSec(t) / (session.endSecond || 1)) * map.clientWidth;
+  function placeGrips() { const l = session.settings.loop; hA.hidden = hB.hidden = !l; if (l) { hA.style.transform = `translateX(${mapX(l.from)}px)`; hB.style.transform = `translateX(${mapX(l.to)}px)`; } }
+  const tickAtX = (x: number) => { const r = map.getBoundingClientRect(); return session.tempo.toTick(Math.max(0, Math.min(1, (x - r.left) / r.width)) * session.endSecond); };
+  let dragging = false;
+  map.addEventListener('pointerdown', e => { map.setPointerCapture(e.pointerId); dragging = true; seek(tickAtX(e.clientX)); });
+  map.addEventListener('pointermove', e => { if (dragging) session.seek(tickAtX(e.clientX)); });
+  map.addEventListener('pointerup', () => { dragging = false; });
+  for (const [g, side] of [[hA, 'from'], [hB, 'to']] as const) {
+    g.addEventListener('pointerdown', e => { g.setPointerCapture(e.pointerId); g.classList.add('drag'); });
+    g.addEventListener('pointermove', e => {
+      if (!g.classList.contains('drag')) return;
+      const l = session.settings.loop!, t = tickAtX(e.clientX);
+      // Handles rest on bar lines.
+      const near = session.bars.flatMap(b => [b.start, b.end]).reduce((m, x) => (Math.abs(x - t) < Math.abs(m - t) ? x : m), 0);
+      const n = { ...l, [side]: near }; if (n.to - n.from < 10 || (n.from === l.from && n.to === l.to)) return;
+      session.update({ loop: n }); placeGrips(); mapDirty = true; sheet.refreshLoop();
+    });
+    const done = () => { if (g.classList.contains('drag')) { g.classList.remove('drag'); newRun(); } };
+    g.addEventListener('pointerup', done); g.addEventListener('pointercancel', done);
+    g.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; const l = session.settings.loop!, edges = session.bars.map(b => (side === 'from' ? b.start : b.end)), i = edges.findIndex(x => Math.abs(x - l[side]) < 2) + d; if (edges[i] === undefined) return; const n = { ...l, [side]: edges[i] }; if (n.to > n.from) { session.update({ loop: n }); placeGrips(); mapDirty = true; } });
+  }
+
+  // ---- panels
+  function quickEdit(n: Note) {
+    fall.selected = n.id;
+    const redo = () => { autoFinger(song); fall.setSong(song, session); look(); persist(); };
+    const hand = segmented('Hand', [['L', 'Left hand'], ['R', 'Right hand']], n.hand as 'L' | 'R', v => { n.hand = v; if (n.fingerSource !== 'user') { n.finger = 0; n.fingerSource = 'auto'; } redo(); });
+    const fingers = segmented('Finger', [['0', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']], n.fingerSource === 'auto' ? '0' : String(n.finger), v => { n.finger = Number(v); n.fingerSource = n.finger ? 'user' : 'auto'; redo(); });
+    sheetPanel('This note', [h('p', 'Hand'), hand, h('p', 'Finger'), fingers, h('button.ghost.wide', { onclick: () => { document.querySelector('.scrim')?.remove(); goEdit({ id: open.id, song }, n.start); } }, icon('edit', 19), 'Open the full editor')], () => { fall.selected = null; });
+  }
+  function persist() { void putSong({ id: open.id.startsWith('my-') ? open.id : 'my-' + open.id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: session.endSecond, hasFingers: true }); }
+
+  function resultsPanel() {
+    const s = session.settings, sum = keeper.summary({ speed: s.speed, hands: s.hands, mode: s.mode, at: Date.now() });
+    prog.runs.push(sum); save();
+    const tips = suggest(prog.bars, session.bars, s.speed);
+    const before = prog.runs.slice(0, -1).filter(r => r.hands === sum.hands && r.mode === sum.mode), best = Math.max(0, ...before.map(r => r.accuracy));
+    const pct = Math.round(sum.accuracy * 100);
+    const why = { missed: 'missed notes', slips: 'wrong keys first', timing: 'timing' };
+    const hands = { L: 'left hand', R: 'right hand', both: 'both hands' };
+    const close = sheetPanel(sum.stars === 3 ? 'Beautiful' : sum.stars === 2 ? 'Nicely played' : sum.stars === 1 ? 'Getting there' : 'A first pass', [
+      h('div.score', h('div.bigstars', ...[1, 2, 3].map(i => { const x = icon('star', 44); if (i > sum.stars) x.classList.add('off'); return x; })), h('b', `${pct}%`), h('span', best && pct > Math.round(best * 100) ? `Your best so far, up from ${Math.round(best * 100)}%` : `${sum.hit} of ${sum.total} notes`)),
+      h('dl.facts', ...([['Longest streak', String(sum.bestStreak)], s.mode === 'flow' ? ['Early / late', `${sum.early} / ${sum.late}`] : ['Wrong keys', String(sum.wrong)], s.mode === 'flow' ? ['Average offset', `${Math.round(sum.meanOffMs)} ms`] : ['Speed', `${Math.round(s.speed * 100)}%`]] as [string, string][]).flatMap(([a, b]) => [h('dt', a), h('dd', b)])),
+      tips.length ? h('h3', 'Work on these bars') : h('p', 'No weak spots left at this speed. Try it a little faster.'),
+      ...tips.map(t => h('button.tip', { onclick: () => { close(); practise(t); } }, h('span', h('b', t.fromBar === t.toBar ? `Bar ${t.fromBar + 1}` : `Bars ${t.fromBar + 1} to ${t.toBar + 1}`), h('small', `${why[t.reason]}, ${hands[t.hands]}`)), h('em', `Loop at ${Math.round(t.speed * 100)}%`))),
+      h('div.two', h('button.ghost', { onclick: () => { close(); seek(0); } }, 'Close'), h('button.primary', { onclick: () => { close(); seek(0); newRun(); start(); } }, 'Play again')),
+    ]);
+  }
+
+  function lessonPanel() {
+    const plan = planSong(song, session.bars);
+    if (prog.lessonStep >= plan.steps.length) prog.lessonStep = 0;
+    const close = sheetPanel('Guided practice', [h('p', 'Learn this piece a phrase at a time: watch, each hand, both hands, then in time.'),
+      h('button.primary.wide', { onclick: () => { close(); startLesson(prog.lessonStep); } }, prog.lessonStep ? `Carry on at step ${prog.lessonStep + 1}` : 'Start'),
+      h('ol.steps', ...plan.steps.map((s, i) => h('li', { class: i < prog.lessonStep ? 'done' : i === prog.lessonStep ? 'here' : '' }, h('button', { onclick: () => { close(); startLesson(i); } }, i < prog.lessonStep ? icon('check', 18) : h('span.n', String(i + 1)), s.title))))]);
+  }
+  function startLesson(i: number) {
+    lesson?.stop(); stop();
+    const plan = planSong(song, session.bars);
+    const run = (lesson = new LessonRunner(session, plan, e => {
+      if (e.type === 'step') { prog.lessonStep = e.index; newRun(); sheet.refreshLoop(); showState(); mapDirty = true; bar(`${e.index + 1} of ${plan.steps.length}`, e.step.title, e.step.goal ? `Goal ${Math.round(e.step.goal.accuracy * 100)}%` : 'Just watch'); save(); }
+      else if (e.type === 'passed') { stop(); const next = e.index + 1; toast(plan.steps[e.index].goal ? `${Math.round(e.accuracy * 100)}%, passed` : 'Now you', 1500); setTimeout(() => { if (lesson !== run) return; run.go(next); if (next < plan.steps.length) start(); }, 900); }
+      else if (e.type === 'again') toast(`${Math.round(e.accuracy * 100)}%. Once more.`, 1800);
+      else { endLesson(); toast('You finished the whole plan.'); }
+    }));
+    run.start(i); start();
+  }
+  function bar(n: string, t: string, goal: string) {
+    lessonBar.hidden = false;
+    lessonBar.replaceChildren(h('span.n', n), h('strong', t), h('span.goal', goal), h('button.ghost', { onclick: () => { stop(); lesson!.go(lesson!.index + 1); if (lesson) start(); } }, 'Skip'), h('button.ib', { 'aria-label': 'Leave guided practice', onclick: () => { stop(); endLesson(); } }, icon('close', 20)));
+  }
+  function endLesson() { lesson?.stop(); lesson = null; lessonBar.hidden = true; session.update({ loop: null }); sheet.refreshLoop(); showState(); mapDirty = true; }
+
+  function settingsPanel() {
+    const s = session.settings;
+    const choice = <T extends string>(name: string, opts: [T, string][], v: T, f: (v: T) => void) => h('div.row.col', h('span', name), segmented(name, opts, v, f));
+    const slide = (name: string, min: number, max: number, step: number, v: number, f: (v: number) => void, fmt: (v: number) => string) => { const o = h('output', fmt(v)), i = h('input', { type: 'range', min, max, step, value: v, 'aria-label': name }); i.addEventListener('input', () => { o.textContent = fmt(Number(i.value)); f(Number(i.value)); }); return h('label.row', h('span', name), i, o); };
+    const keep = () => { keepSettings(); look(); };
+    const roles: [PartRole, string][] = [['R', 'Right hand'], ['L', 'Left hand'], ['split', 'Split by itself'], ['backing', 'Backing'], ['off', 'Silent']];
+    const parts = song.parts.map(p => { const sel = h('select', { 'aria-label': `Role of ${p.name || 'track ' + (p.index + 1)}` }, ...roles.map(([v, t]) => { const o = h('option', { value: v }, t); o.selected = v === p.role; return o; })); sel.addEventListener('change', () => { const r = song.parts.map(x => x.role); r[p.index] = sel.value as PartRole; assignParts(song, r); if (sel.value === 'off') song.notes = song.notes.filter(n => n.part !== p.index); autoFinger(song); load(song); persist(); }); return h('label.row', h('span', p.name || `Track ${p.track + 1}`, h('small', `${p.noteCount} notes`)), sel); });
+    sheetPanel('Settings', [
+      h('h3', 'On the notes'),
+      choice('Note names', [['off', 'Off'], ['letters', 'C D E'], ['octaves', 'C4 D4'], ['solfege', 'Do Re Mi']], settings.labels, v => { settings.labels = v; keep(); }),
+      choice('Finger hints', [['off', 'Off'], ['file', 'From file'], ['auto', 'All']], settings.fingers, v => { settings.fingers = v; keep(); if (v === 'file' && !song.notes.some(n => n.fingerSource === 'file' || n.fingerSource === 'user')) toast('This file has no fingerings of its own.'); }),
+      toggleRow('Names on the keys', settings.keyLabels, v => { settings.keyLabels = v; keep(); }),
+      toggleRow('Chord names', settings.chords, v => { settings.chords = v; keep(); }),
+      choice('Keyboard', [['fit', 'Fit the song'], ['full', 'All 88 keys']], settings.range, v => { settings.range = v; keep(); }),
+      choice('Look', [['auto', 'Automatic'], ['ivory', 'Ivory'], ['ebony', 'Ebony']], settings.theme, v => { settings.theme = v; keepSettings(); themeChanged(); }),
+      h('h3', 'Practice'),
+      choice('Count-in', [['0', 'None'], ['4', '4 beats'], ['8', '8 beats']], String(s.countInBeats) as '0' | '4' | '8', v => set({ countInBeats: Number(v) })),
+      toggleRow('Speed up after each clean loop', s.ramp, v => set({ ramp: v, rampTo: 1 }), '5% at a time, up to full speed'),
+      slide('How exact "In time" must be', 90, 300, 10, settings.windowMs, v => { settings.windowMs = v; keepSettings(); session.update({ windowMs: v }); }, v => `${v} ms`),
+      slide('Transpose', -6, 6, 1, shift, v => { const d = v - shift; shift = v; if (d) load(transpose(song, d)); }, v => (v > 0 ? '+' : '') + v),
+      h('h3', 'Sound'),
+      slide('Volume', 0, 1, 0.05, settings.volume, v => { settings.volume = v; keepSettings(); sound.setVolume(v); }, v => `${Math.round(v * 100)}%`),
+      toggleRow('App plays the other hand', s.playOther, v => { toldEcho = true; set({ playOther: v }); }),
+      toggleRow('App also plays my notes', s.playMine, v => set({ playMine: v })),
+      song.notes.some(n => !n.hand) ? toggleRow('Backing instruments', s.playBacking, v => set({ playBacking: v })) : h('i'),
+      midi.names.length ? toggleRow('Sound comes from my piano', settings.speakThroughPiano, v => { settings.speakThroughPiano = v; keepSettings(); }) : h('i'),
+      h('h3', 'This song'), ...parts,
+      h('button.ghost.wide', { onclick: async () => { const ok = await saveFile(`${song.title.replace(/[^\p{L}\p{N} _-]+/gu, '')}.mid`, writeMidi(song)); if (!ok) toast('Saving a file is not possible here.'); } }, icon('save', 19), 'Save as MIDI, with hands and fingers'),
+    ]);
+  }
+
+  // ---- frame loop
+  let raf = 0, alive = true, lastChord = 0;
+  const frame = () => {
+    if (!alive) return;
+    raf = requestAnimationFrame(frame);
+    const now = performance.now();
+    session.advance(now);
+    if (mic.state === 'on') hearing.expect(session.playing && session.settings.mode !== 'watch' ? session.expectedSoon(session.settings.mode === 'wait' ? 0 : 0.1 + settings.windowMs / 1000).map(n => n.pitch) : []);
+    if (settings.view !== 'sheet') {
+      if (settings.chords && now - lastChord > 90) { lastChord = now; const t = session.tick + 1, k = keyAt(keys, t); fall.chord = chordName(song.notes.filter(n => n.hand && n.start <= t && n.start + n.dur > t).map(n => n.pitch), k.fifths, k.minor); } else if (!settings.chords) fall.chord = '';
+      fall.draw(now);
+    }
+    if (settings.view !== 'fall') { sheet.update(session.tick, session.playing); const t = session.tick; sheet.light(session.waiting ? session.expected().map(n => n.id) : song.notes.filter(n => n.hand && n.start <= t + 2 && n.start + n.dur > t + 2).map(n => n.id)); }
+    pos.style.transform = `translateX(${mapX(session.tick)}px)`;
+    if (mapDirty) drawMap();
+  };
+  const onKey = (e: KeyboardEvent) => { if ((e.target as Element).closest('input,select,.panel')) return; if (e.key === ' ') { e.preventDefault(); toggle(); } else if (e.key === 'ArrowLeft') seek(session.bars[Math.max(0, session.bars.findIndex(b => b.end > session.tick) - 1)]?.start ?? 0); };
+  addEventListener('keydown', onKey);
+  const ro = new ResizeObserver(() => { fall.resize(); sheet.layout(); mapDirty = true; placeGrips(); });
+  const offs = [onDevices(showDev), onTheme(look)];
+
+  fall.setSong(song, session); sheet.setSong(song, session); look();
+  if (prog.lastTick > 0 && prog.lastTick < song.endTick * 0.97) session.seek(prog.lastTick);
+  sound.setVolume(settings.volume);
+  showDev(); showState();
+  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); });
+  return { el, leave() { stop(); alive = false; cancelAnimationFrame(raf); lesson?.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); input.to = null; } };
+}
