@@ -6,12 +6,13 @@ import { importFile, libraryView, loadStored } from './library.ts';
 import type { OpenSong } from './library.ts';
 import { fromB64, native, onNative } from './platform.ts';
 import { playerView } from './player.ts';
+import { recordView } from './record.ts';
 
 const root = document.getElementById('app')!;
 let view: { el: HTMLElement; leave(): void } | null = null;
 function show(v: { el: HTMLElement; leave(): void }) { root.replaceChildren(v.el); view = v; }
 function leave() { view?.leave(); view = null; document.querySelectorAll('.scrim').forEach(e => e.remove()); }
-function library() { leave(); show(libraryView(player, scan, { view: v => { leave(); show(v); }, back: library, check: s => { void editor(s, 0); } })); }
+function library() { leave(); show(libraryView(player, scan, { view: v => { leave(); show(v); }, back: library, check: s => { void editor(s, 0); }, record: () => { leave(); show(recordView(library, player)); } })); }
 function player(s: OpenSong) { leave(); show(playerView(s, library, editor, scan?.credits())); }
 async function editor(s: OpenSong, tick: number) { const guide = await scan?.guide(s.id).catch(() => null); leave(); show(editorView(s, tick, player, guide ?? null)); }
 

@@ -8,7 +8,7 @@
  */
 import type { Hand, Note, Song } from './types.ts';
 import { TempoMap, buildBars } from './time.ts';
-import { pedalSpans } from './pedal.ts';
+import { hasHalfPedal, pedalSpans } from './pedal.ts';
 import type { Bar } from './time.ts';
 import { Follower } from './follow.ts';
 
@@ -61,6 +61,8 @@ export type PracticeEvent =
   | { type: 'sound'; note: Note; at: number; durMs: number; ringMs: number }
   | { type: 'click'; at: number; accent: boolean; countIn: boolean }
   | { type: 'pedal'; at: number; down: boolean }
+  /** The finer movements of the pedals, for songs that have them. 64 sustain, 66 middle, 67 soft; 0 up to 127 down. */
+  | { type: 'foot'; at: number; foot: number; value: number }
   | { type: 'result'; result: NoteResult }
   | { type: 'wrong'; pitch: number; tick: number }
   | { type: 'waiting'; notes: Note[] }
@@ -370,6 +372,17 @@ export class PracticeSession {
     this.cursor = lo; this.sounded = sec;
   }
 
+  /** The song says how far the sustain pedal is down: `foot` events tell all, and `pedal` events only the outline. */
+  get halfPedal(): boolean { return hasHalfPedal(this.song); }
+  private feetSec: Float64Array | null = null;
+  private get footTimes(): Float64Array { return (this.feetSec ??= Float64Array.from(this.song.feet ?? [], f => this.tempo.toSec(f.tick))); }
+  /** Where each pedal is at this moment, by its number. */
+  feetAt(sec = this.pos): Map<number, number> {
+    const out = new Map<number, number>(), t = this.footTimes, half = this.halfPedal;
+    for (let i = 0; i < t.length && t[i] <= sec; i++) { const f = this.song.feet![i]; if (f.foot !== 64 || half) out.set(f.foot, f.value); }
+    return out;
+  }
+
   private spans: { from: number; to: number }[] | null = null;
   /** Times the pedal is held, in seconds. Empty when it is only a suggestion and those are off. */
   get pedals(): { from: number; to: number }[] {
@@ -398,6 +411,11 @@ export class PracticeSession {
       this.emit({ type: 'sound', note: n, at: at(this.startSec[i]), durMs: ((end - this.startSec[i]) * 1000) / speed, ringMs: ((Math.max(end, held ? held.to : 0) - this.startSec[i]) * 1000) / speed });
     }
     if (upTo > this.sounded) {
+      const t = this.footTimes;
+      if (t.length) {
+        let lo = 0, hi = t.length; while (lo < hi) { const m = (lo + hi) >> 1; if (t[m] <= this.sounded) lo = m + 1; else hi = m; }
+        for (const half = this.halfPedal; lo < t.length && t[lo] <= upTo; lo++) { const f = this.song.feet![lo]; if (f.foot !== 64 || half) this.emit({ type: 'foot', at: at(t[lo]), foot: f.foot, value: f.value }); }
+      }
       if (this.settings.metronome && mode !== 'perform') for (const c of this.clicks) if (c.sec > this.sounded && c.sec <= upTo) this.emit({ type: 'click', at: at(c.sec), accent: c.accent, countIn: false });
       for (const p of this.pedals) for (const [s, down] of [[p.to, false], [p.from, true]] as const) if (s > this.sounded && s <= upTo) this.emit({ type: 'pedal', at: at(s), down });
       this.sounded = upTo;

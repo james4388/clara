@@ -8,7 +8,8 @@
  */
 import { decideHands } from './hands.ts';
 import { byTime } from './types.ts';
-import type { KeyEvent, MarkerEvent, MeterEvent, Note, Part, PedalEvent, Song, TempoEvent } from './types.ts';
+import { hasHalfPedal } from './pedal.ts';
+import type { FootEvent, KeyEvent, MarkerEvent, MeterEvent, Note, Part, PedalEvent, Song, TempoEvent } from './types.ts';
 
 interface RawNote { track: number; channel: number; pitch: number; vel: number; start: number; dur: number }
 interface RawFinger { tick: number; channel: number; pitch: number; finger: number; left: boolean }
@@ -83,7 +84,7 @@ export function readMidi(data: Uint8Array | ArrayBuffer, opts: ReadOptions = {})
   const meters: MeterEvent[] = [];
   const keys: KeyEvent[] = [];
   const markers: MarkerEvent[] = [];
-  const pedalsRaw: { tick: number; down: boolean; key: number }[] = [];
+  const feetRaw: { tick: number; foot: number; value: number; key: number }[] = [];
   const guide = { r: 0, l: 0 };
   let copyrightName = '';
 
@@ -124,7 +125,7 @@ export function readMidi(data: Uint8Array | ArrayBuffer, opts: ReadOptions = {})
           open.set(k, [n]);
           raw.push(n);
         } else if (kind === 8 || kind === 9) close(ch, a);
-        else if (kind === 11 && a === 64) pedalsRaw.push({ tick, down: v >= 64, key: track * 16 + ch });
+        else if (kind === 11 && (a === 64 || a === 66 || a === 67)) feetRaw.push({ tick, foot: a, value: v, key: track * 16 + ch });
         else if (kind === 12 && !programs.has(track * 16 + ch)) programs.set(track * 16 + ch, a);
       } else if (c === 0xff) {
         const type = r.u8();
@@ -183,7 +184,8 @@ export function readMidi(data: Uint8Array | ArrayBuffer, opts: ReadOptions = {})
     hand: null, finger: 0, fingerSource: 'none', part: partOf.get(n.track * 16 + n.channel)!.index,
   }));
 
-  const pedals: PedalEvent[] = pedalsRaw.map(p => ({ tick: p.tick, down: p.down, part: partOf.get(p.key)?.index ?? 0 })).sort((x, y) => x.tick - y.tick);
+  const feet: FootEvent[] = feetRaw.map(p => ({ tick: p.tick, foot: p.foot, value: p.value, part: partOf.get(p.key)?.index ?? 0 })).sort((x, y) => x.tick - y.tick);
+  const pedals: PedalEvent[] = feet.filter(f => f.foot === 64).map(p => ({ tick: p.tick, down: p.value >= 64, part: p.part }));
   const endTick = notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0);
   const uniq = <T extends { tick: number }>(l: T[]) => {
     const m = new Map<number, T>();
@@ -221,6 +223,17 @@ export function readMidi(data: Uint8Array | ArrayBuffer, opts: ReadOptions = {})
   const lead = song.parts.filter(p => p.role !== 'backing').map(p => p.index).find(i => pedals.some(p => p.part === i));
   song.pedals = pedals.filter(p => (lead === undefined || p.part === lead) && p.down !== down && ((down = p.down), true));
   if (texts.some(t => t.text === NO_PEDAL)) { song.pedals = []; song.pedalSource = 'user'; }
+  // How far each pedal went, where that says more than up and down.
+  const fine: FootEvent[] = [];
+  for (const foot of [64, 66, 67]) {
+    const all = feet.filter(f => f.foot === foot), from = song.parts.filter(p => p.role !== 'backing').map(p => p.index).find(i => all.some(f => f.part === i)) ?? all[0]?.part;
+    let last = 0; const own = all.filter(f => f.part === from && f.value !== last && ((last = f.value), true));
+    if (own.length && (foot !== 64 || own.some(f => f.value > 0 && f.value < 127))) fine.push(...own);
+  }
+  if (fine.length) song.feet = fine.sort((x, y) => x.tick - y.tick);
+  // The last notes ring until the foot lifts.
+  const lift = song.pedals.at(-1);
+  if (lift && !lift.down && lift.tick > song.endTick) song.endTick = Math.min(lift.tick, song.endTick + ppq * 12);
   if (!fingers.length) textFingers(song, texts);
   return song;
 }
@@ -305,12 +318,13 @@ export function writeMidi(song: Song, opts: WriteOptions = {}): Uint8Array {
     }
     return evs;
   };
-  const pedalParts = new Set(song.notes.filter(n => n.hand).map(n => n.part));
+  const half = hasHalfPedal(song), pedalParts = new Set(song.notes.filter(n => n.hand).map(n => n.part));
   (['R', 'L'] as const).forEach((h, ch) => {
     const evs: Ev[] = [{ tick: 0, order: 0, bytes: text(3, h === 'R' ? 'Right hand' : 'Left hand') }, { tick: 0, order: 0, bytes: [0xc0 | ch, 0] }];
     let last: boolean | undefined;
+    for (const f of song.feet ?? []) if (pedalParts.has(f.part) && (f.foot !== 64 || half)) evs.push({ tick: f.tick, order: 2, bytes: [0xb0 | ch, f.foot, f.value] });
     // A suggestion is worked out afresh each time, so it never turns into the song's own marks.
-    if (song.pedalSource !== 'auto') for (const p of song.pedals) if (pedalParts.has(p.part) && p.down !== last) { evs.push({ tick: p.tick, order: 2, bytes: [0xb0 | ch, 64, p.down ? 127 : 0] }); last = p.down; }
+    if (song.pedalSource !== 'auto' && !half) for (const p of song.pedals) if (pedalParts.has(p.part) && p.down !== last) { evs.push({ tick: p.tick, order: 2, bytes: [0xb0 | ch, 64, p.down ? 127 : 0] }); last = p.down; }
     tracks.push(track([...evs, ...noteEvents(song.notes.filter(n => n.hand === h), ch)], end));
   });
   let next = 2;

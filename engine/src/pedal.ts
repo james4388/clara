@@ -18,6 +18,9 @@ export interface PedalSpan {
   change: boolean;
 }
 
+/** Does this song know how far the sustain pedal was down, not only that it was? */
+export const hasHalfPedal = (song: Song): boolean => song.pedalSource !== 'user' && song.pedalSource !== 'auto' && !!song.feet?.some(f => f.foot === 64);
+
 /** Presses with their lifts. A lift followed at once by a press is one change of pedal. */
 export function pedalSpans(song: Song): PedalSpan[] {
   const out: PedalSpan[] = [], tempo = new TempoMap(song.tempos, song.ppq);
@@ -70,6 +73,18 @@ export const pedalWeights = {
   high: 0.4,
 };
 
+/**
+ * The same prices for playing that was recorded without its pedal. Fitted to 53 concert performances: there the foot is down
+ * most of the time and changes often, so this holds more and lets less blur. `near`: shortest time between two changes, s.
+ */
+export const FREE: Record<string, number> = { near: 0.25, hold: 1.8, long: 0.8, off: 0.65, press: 0.3, staccato: 0, open: 1.2, gain: 0.75, bass: 0.55, semi: 1, tone: 0.5, few: 0.01 };
+/** Do the notes ignore the beat? Then they were recorded, not written. */
+function playedFreely(notes: Note[], ppq: number): boolean {
+  let off = 0;
+  for (const n of notes) { const s = n.start % ppq, near = (g: number) => Math.abs(s - Math.round(s / g) * g); if (Math.min(near(ppq / 8), near(ppq / 6)) > ppq / 64) off++; }
+  return off > notes.length * 0.35;
+}
+
 interface Slot { from: number; to: number; notes: number[] }
 
 /** Works out where to hold the pedal. Leaves marks that came with the song, or from the player, alone. */
@@ -84,11 +99,17 @@ export function suggestPedal(song: Song, w = pedalWeights): { from: number; to: 
   const tempo = new TempoMap(song.tempos, song.ppq), bars = buildBars(song.meters, song.ppq, song.endTick), eps = song.ppq / 12;
   // Places where the foot may move: every felt beat, and halves of long ones.
   const slots: Slot[] = [];
-  for (const b of bars) {
+  const free = playedFreely(notes, song.ppq);
+  if (free) w = { ...w, ...FREE };
+  if (free) {
+    // Recorded playing has no beats to go by. The foot changes with the notes, soonest where the bass moves.
+    let last = -Infinity;
+    for (const n of notes) { const gap = tempo.toSec(n.start) - last; if (gap < FREE.near) continue; if (slots.length) slots[slots.length - 1].to = n.start; slots.push({ from: n.start, to: Math.max(n.start + 1, song.endTick), notes: [] }); last = tempo.toSec(n.start); }
+  } else for (const b of bars) {
     const step = b.beat > song.ppq * 1.9 && tempo.toSec(b.start + b.beat) - tempo.toSec(b.start) > 1.1 ? b.beat / 2 : b.beat;
     for (let t = b.start; t < b.end - 1; t += step) slots.push({ from: t, to: Math.min(b.end, t + step), notes: [] });
   }
-  const barStart = new Set(bars.map(b => b.start));
+  const barStart = new Set(free ? [] : bars.map(b => b.start));
   { let s = 0; notes.forEach((n, i) => { while (s + 1 < slots.length && slots[s].to <= n.start + eps) s++; slots[s].notes.push(i); }); }
 
   // What each note gains from the pedal: its hand has to leave it before the next note of that hand arrives.
@@ -118,9 +139,10 @@ export function suggestPedal(song: Song, w = pedalWeights): { from: number; to: 
     for (let j = i; j < N && j < i + 24; j++) {
       const s = slots[j];
       if (j > i && barStart.has(s.from)) score -= w.long;
+      if (free && j > i && tempo.toSec(s.from) - t0 > FREE.hold) score -= FREE.long;
       for (const k of s.notes) {
         const n = notes[k]; sounded++;
-        score += gain[k] * w.hold - quick[k] * w.staccato;
+        score += (free ? FREE.gain : 0) + gain[k] * w.hold - quick[k] * w.staccato;
         let clash = 0; const air = 1 - w.high * Math.max(0, Math.min(1, (n.pitch - 62) / 18));
         for (const o of ring) {
           const d = Math.abs(o.pitch - n.pitch); if (!d) continue;
@@ -147,5 +169,5 @@ export function suggestPedal(song: Song, w = pedalWeights): { from: number; to: 
   for (let i = 0; i + 1 < out.length; i++) if (out[i + 1].from - out[i].to < song.ppq * 4 && !notes.some(n => n.start >= out[i].to - eps && n.start < out[i + 1].from - eps)) out[i].to = out[i + 1].from;
   // A piece that wants it only here and there is better without.
   const total = out.reduce((a, s) => a + s.to - s.from, 0);
-  return total < song.endTick * 0.12 ? [] : out;
+  return total < song.endTick * (free ? FREE.few : 0.12) ? [] : out;
 }

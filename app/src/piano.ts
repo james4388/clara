@@ -3,7 +3,7 @@
  * nothing still planned is sent after a stop, and what the piano may send back is not taken for the player.
  * Times are performance.now() times. Knows nothing of the screen or the device, so it can be tested alone.
  */
-interface Planned { t: number; kind: 'up' | 'off' | 'on' | 'down'; pitch: number; vel: number; /** For an end: when its note started. */ from: number }
+interface Planned { t: number; kind: 'up' | 'off' | 'on' | 'down'; /** Of a note, or the number of a pedal. */ pitch: number; /** Of a note, or how far the pedal is down. */ vel: number; /** For an end: when its note started. */ from: number }
 /** What goes first when times are equal: ends before starts, and the pedal after the notes it catches. */
 const ORDER = { up: 0, off: 1, on: 2, down: 3 };
 /** A key has to come up for a moment before it can be struck again. */
@@ -14,7 +14,9 @@ const ECHO = 300;
 export class PianoOut {
   private plan: Planned[] = [];
   private held = new Set<number>();
-  private foot = false;
+  /** Pedals that are not all the way up: 64 sustain, 66 middle, 67 soft. */
+  private feet = new Map<number, number>();
+  private moved = new Set<number>();
   private used = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private echoes: { note: boolean; pitch: number; value: number; until: number }[] = [];
@@ -45,7 +47,9 @@ export class PianoOut {
     this.wake();
   }
   off(pitch: number): void { if (this.held.has(pitch) || this.plan.some(x => x.kind === 'on' && x.pitch === pitch)) { this.plan.push({ t: this.clock(), kind: 'off', pitch, vel: 0, from: 0 }); this.wake(); } }
-  pedal(down: boolean, at: number): void { this.plan.push({ t: Math.max(at, this.clock()), kind: down ? 'down' : 'up', pitch: 0, vel: 0, from: 0 }); this.wake(); }
+  pedal(down: boolean, at: number): void { this.foot(64, down ? 127 : 0, at); }
+  /** Any pedal, any depth. */
+  foot(foot: number, value: number, at: number): void { this.plan.push({ t: Math.max(at, this.clock()), kind: value >= 64 ? 'down' : 'up', pitch: foot, vel: value, from: 0 }); this.wake(); }
 
   /** Ends what sounds and forgets what was planned. The music may go on from another place. */
   cut(): void {
@@ -53,24 +57,28 @@ export class PianoOut {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     const b: number[] = [];
     for (const p of this.held) b.push(0x80, p, 0);
-    if (this.foot) b.push(0xb0, 64, 0);
-    this.held.clear(); this.foot = false;
+    for (const f of this.feet.keys()) b.push(0xb0, f, 0);
+    this.held.clear(); this.feet.clear();
     if (b.length) this.out(b);
   }
   /** The same, and tells the piano to let go of everything, in case a message was lost on the way. */
-  stop(): void { this.cut(); if (this.used) { this.used = false; this.out([0xb0, 64, 0, 0xb0, 123, 0]); } }
+  stop(): void { this.cut(); if (this.used) { this.used = false; this.out([0xb0, 64, 0, ...[...this.moved].filter(f => f !== 64).flatMap(f => [0xb0, f, 0]), 0xb0, 123, 0]); this.moved.clear(); } }
   /** The song is over: the last notes keep their length, then the pedal comes up. */
-  finish(): void { const now = this.clock(); if (this.foot || this.plan.some(x => x.kind === 'down')) this.pedal(false, this.plan.reduce((m, x) => Math.max(m, x.t), now + 400)); }
+  finish(): void {
+    const end = this.plan.reduce((m, x) => Math.max(m, x.t), this.clock() + 400), feet = new Set(this.feet.keys());
+    for (const x of this.plan) if ((x.kind === 'down' || x.kind === 'up') && x.vel) feet.add(x.pitch);
+    for (const f of feet) this.foot(f, 0, end);
+  }
   /** The piano is gone, so nothing can be sent. What it was left holding is cleared when it comes back. */
-  lost(): void { this.plan = []; if (this.timer) { clearTimeout(this.timer); this.timer = null; } this.held.clear(); this.foot = false; this.echoes = []; this.echoed.clear(); }
+  lost(): void { this.plan = []; if (this.timer) { clearTimeout(this.timer); this.timer = null; } this.held.clear(); this.feet.clear(); this.echoes = []; this.echoed.clear(); }
 
   /** Some pianos send back what they are told to play. True when this message is one of those. */
   isEcho(status: number, d1: number, d2: number): boolean {
     const now = this.clock(), kind = status & 0xf0;
     if (this.echoes.length) this.echoes = this.echoes.filter(e => e.until > now);
     const on = kind === 0x90 && d2 > 0;
-    if (on || (kind === 0xb0 && d1 === 64)) {
-      const i = this.echoes.findIndex(e => (on ? e.note && e.pitch === d1 && e.value === d2 : !e.note && e.value === (d2 >= 64 ? 127 : 0)));
+    if (on || (kind === 0xb0 && (d1 === 64 || d1 === 66 || d1 === 67))) {
+      const i = this.echoes.findIndex(e => (on ? e.note && e.pitch === d1 && e.value === d2 : !e.note && e.pitch === d1 && (e.value === d2 || (e.value === 127 || e.value === 0) && e.value === (d2 >= 64 ? 127 : 0))));
       if (i < 0) return false;
       this.echoes.splice(i, 1);
       if (on) this.echoed.add(d1);
@@ -94,7 +102,7 @@ export class PianoOut {
     for (const x of due) {
       if (x.kind === 'on') { b.push(0x90, x.pitch, x.vel); this.held.add(x.pitch); this.echoes.push({ note: true, pitch: x.pitch, value: x.vel, until: now + ECHO }); }
       else if (x.kind === 'off') { if (this.held.delete(x.pitch)) b.push(0x80, x.pitch, 0); }
-      else { const down = x.kind === 'down'; if (down === this.foot) continue; this.foot = down; b.push(0xb0, 64, down ? 127 : 0); this.echoes.push({ note: false, pitch: 64, value: down ? 127 : 0, until: now + ECHO }); }
+      else { if ((this.feet.get(x.pitch) ?? 0) === x.vel) continue; if (x.vel) this.feet.set(x.pitch, x.vel); else this.feet.delete(x.pitch); this.moved.add(x.pitch); b.push(0xb0, x.pitch, x.vel); this.echoes.push({ note: false, pitch: x.pitch, value: x.vel, until: now + ECHO }); }
     }
     if (b.length) { this.used = true; this.out(b); }
     this.wake();

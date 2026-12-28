@@ -178,3 +178,10 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 .curve { margin: 4px 0 14px; } .curve figcaption { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; font-size: 15px; margin-bottom: 6px; } .curve output { font-weight: 400; color: var(--soft); font-variant-numeric: tabular-nums; }
 .curve svg { width: 100%; display: block; touch-action: pan-y; } .curve text { fill: var(--soft); font: 13px var(--font); } .curve .grid { stroke: var(--line); stroke-width: 1; } .curve .tempo { stroke: var(--soft); stroke-dasharray: 3 4; }
 .curve .line { fill: none; stroke: var(--L); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; } .curve .dot { fill: var(--L); stroke: var(--bg); stroke-width: 2; }
+
+/* Recording */
+.recorder .stage { order: 0; } .recorder .transport { order: 1; padding: 10px 16px 14px; justify-content: space-between; min-height: 72px; flex-wrap: nowrap; } .recsaid { color: var(--soft); }
+.clock { font-size: 22px; font-variant-numeric: tabular-nums; padding: 0 10px; } .stop { flex: none; display: flex; align-items: center; gap: 8px; }
+:root[data-shape=short] .recorder .transport { display: flex; min-height: 0; padding: 4px 12px 6px; }
+.namefield { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 17px; -webkit-user-select: text; user-select: text; }
+.wide.danger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }

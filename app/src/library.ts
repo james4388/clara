@@ -1,6 +1,6 @@
-import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songTimes, writeMidi, Recorder } from '../../engine/src/index.ts';
+import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songTimes, writeMidi } from '../../engine/src/index.ts';
 import type { Song } from '../../engine/src/index.ts';
-import { DATA, voice, hearing, input, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
+import { DATA, voice, hearing, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
 import { h, icon, segmented, sheetPanel, toast } from './dom.ts';
 import type { ScanPart } from './extras.ts';
 import { DEVICE, can, fromB64 } from './platform.ts';
@@ -8,7 +8,7 @@ import { BUILT_INS } from './songs.ts';
 import { dayKey, dropSong, listSongs, loadProgress, practiceDays, putSong } from './store.ts';
 import type { StoredSong } from './store.ts';
 
-export interface OpenSong { id: string; song: Song }
+export interface OpenSong { id: string; song: Song; /** Start playing at once. */ play?: boolean }
 type Go = (s: OpenSong) => void;
 
 /** Reads any song file into the library. */
@@ -40,9 +40,18 @@ export function loadStored(s: StoredSong): Song {
   return song;
 }
 
+/** A song's name, ready to be changed. Keeps it when the field is left. */
+export function nameField(s: StoredSong, changed: () => void = () => {}): { el: HTMLInputElement; save(): void; drop(): void } {
+  let gone = false;
+  const el = h('input.namefield', { type: 'text', value: s.title, maxlength: 80, 'aria-label': 'Name', enterkeyhint: 'done', autocomplete: 'off' });
+  const save = () => { const t = el.value.replace(/\s+/g, ' ').trim(); if (gone || !t || t === s.title) return; s.title = t; void putSong(s).then(changed); };
+  el.addEventListener('change', save); el.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') el.blur(); });
+  return { el, save, drop() { gone = true; } };
+}
+
 const LEVEL = ['', 'First steps', 'Easy', 'Middling', 'Hard'];
 
-export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(v: { el: HTMLElement; leave(): void }): void; back(): void; check: Go }): { el: HTMLElement; leave(): void } {
+export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(v: { el: HTMLElement; leave(): void }): void; back(): void; check: Go; record(): void }): { el: HTMLElement; leave(): void } {
   const list = h('div.songs'), mine = h('div.songs');
   const mineHead = h('h2', 'Your songs');
   const pick = h('input', { type: 'file', multiple: true, accept: '.mid,.midi,.kar,.rmi,.mxl,.musicxml,.xml,audio/midi,audio/x-midi,application/octet-stream', class: 'hide', 'aria-label': 'Choose song files' });
@@ -63,14 +72,15 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
     const c = h('button.song', { type: 'button', onclick: () => { sound.unlock(); open(); } },
       h('span.st', title), h('span.sw', who),
       h('span.sf', h('span.stars', { 'aria-label': `${best} of 3 stars` }, ...[1, 2, 3].map(i => { const s = icon('star', 15); if (i > best) s.classList.add('off'); return s; })), last ? h('span', `last ${Math.round(last.accuracy * 100)}%`) : h('span', note)));
-    return more ? h('div.songwrap', c, h('button.ib.more', { 'aria-label': `More for ${title}`, onclick: more }, icon('more'))) : c;
+    return more ? h('div.songwrap', c, h('button.ib.more', { 'aria-label': `Rename or remove ${title}`, onclick: more }, icon('more'))) : c;
   };
 
   async function refresh() {
     const all = await listSongs();
     mineHead.hidden = !all.length;
     mine.replaceChildren(...all.map(s => card(s.id, s.title, s.composer || time(s.seconds), s.hasFingers ? 'has fingerings' : time(s.seconds), () => go({ id: s.id, song: loadStored(s) }), () => {
-      const close = sheetPanel(s.title, [h('button.wide.danger', { onclick: async () => { await dropSong(s.id); scan?.forget(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)]);
+      const name = nameField(s, () => void refresh());
+      const close = sheetPanel(s.title, [h('p', 'Name'), name.el, h('button.wide.danger', { onclick: async () => { name.drop(); await dropSong(s.id); scan?.forget(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)], () => name.save());
     })));
   }
   list.append(...BUILT_INS.map(b => card(b.id, b.title, b.composer, LEVEL[b.level], () => go({ id: b.id, song: loadBuiltIn(b.id) }))));
@@ -91,24 +101,13 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
   const showStatus = () => { status.replaceChildren(icon(midi.names.length ? 'plug' : mic.state === 'on' ? 'mic' : 'plug', 19), h('span', midi.names.length ? midi.names[0] : mic.state === 'on' ? 'Listening' : 'Connect piano')); status.classList.toggle('on', midi.names.length > 0 || mic.state === 'on'); };
   const offDev = onDevices(showStatus); showStatus();
 
-  // Free play and recording.
-  let rec: Recorder | null = null;
-  const recBtn = h('button.ghost', { type: 'button', onclick: () => {
-    sound.unlock();
-    if (!rec) { rec = new Recorder(); recBtn.classList.add('recording'); recBtn.replaceChildren(icon('stop', 18), 'Stop and save'); toast(midi.names.length || mic.state === 'on' ? 'Recording. Play when you are ready.' : 'Recording. Connect a piano to be heard.'); return; }
-    const r = rec; rec = null; recBtn.classList.remove('recording'); recBtn.replaceChildren(icon('record', 18), 'Record yourself');
-    if (!r.count) { toast('Nothing was played.'); return; }
-    const d = new Date(), s = r.finish(performance.now(), { title: `Recording, ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` });
-    const st: StoredSong = { id: 'my-' + Date.now().toString(36), title: s.title, composer: 'You', data: writeMidi(s, { fingering: false }), added: Date.now(), seconds: songTimes(s).tempo.toSec(s.endTick), hasFingers: false };
-    void putSong(st).then(refresh); toast('Saved to your songs.');
-  } }, icon('record', 18), 'Record yourself');
-  input.to = { on: (p, v, t) => rec?.noteOn(p, v, t), off: (p, t) => rec?.noteOff(p, t), pedal: () => {} };
+  const recBtn = open ? h('button.ghost', { type: 'button', onclick: () => { sound.unlock(); open.record(); } }, icon('record', 18), 'Record yourself') : null;
 
   const el = h('main.library',
     h('header.lib', h('div', h('h1', 'Clara'), h('p', streak > 1 ? `${streak} days in a row` : total >= 1 ? `${Math.round(total)} minutes in two weeks` : 'Pick a song, or bring your own MIDI file')), week, status),
     h('div.libacts', h('button.primary', { type: 'button', onclick: () => pick.click() }, icon('open', 20), 'Open MIDI or MusicXML'), scan && open ? scan.button(open.view, open.back, open.check) : null, recBtn, pick),
     mineHead, mine, h('h2', 'Songs to start with'), list);
-  return { el, leave: () => { offDev(); input.to = null; } };
+  return { el, leave: () => { offDev(); } };
 }
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 

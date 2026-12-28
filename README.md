@@ -53,7 +53,7 @@ reading in WebKit, from the same private address the iPad shell uses.
 
 On a real iPad (iPadOS 18, from Xcode 27 and from Swift Playground) Clara runs, gets the right notes from a Bluetooth piano and plays songs on it.
 
-Not tested yet: Perform with a real person playing (tried with recorded concert performances), the microphone in a real room, zooming with real fingers,
+Not tested yet: recording the pedal of a real piano (tried with simulated pedal data), Perform with a real person playing (tried with recorded concert performances), the microphone in a real room, zooming with real fingers,
 `android/` in Android Studio, and anything on a real Android phone. How long a page takes to scan on a phone or an iPad is not known yet.
 
 Credits and licences: [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -40,6 +40,8 @@ export interface MeterEvent { tick: number; num: number; den: number }
 /** fifths: -7..7, negative = flats. */
 export interface KeyEvent { tick: number; fifths: number; minor: boolean }
 export interface PedalEvent { tick: number; down: boolean; part: number }
+/** What a pedal did exactly: `foot` 64 is the sustain pedal, 66 the middle one, 67 the soft one, `value` 0 (up) to 127 (down). */
+export interface FootEvent { tick: number; foot: number; value: number; part: number }
 export interface MarkerEvent { tick: number; text: string }
 
 export interface Song {
@@ -55,6 +57,8 @@ export interface Song {
   pedals: PedalEvent[];
   /** Where the pedal marks came from. Unset means the file, when there are any. 'user' with no marks: they want none. */
   pedalSource?: 'file' | 'user' | 'auto' | 'none';
+  /** Pedals in finer detail than `pedals`: half pedal, and the soft and middle pedals. The sustain part counts only while `pedals` is as it came. */
+  feet?: FootEvent[];
   markers: MarkerEvent[];
   /** End of the last bar that holds music. */
   endTick: number;

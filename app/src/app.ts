@@ -24,7 +24,7 @@ export const onDevices = (f: () => void) => { watchers.add(f); return () => watc
 const changed = () => watchers.forEach(f => f());
 
 export const midi = new MidiLink({
-  on: (p, v, t) => input.to?.on(p, v, t), off: (p, t) => input.to?.off(p, t), pedal: (d, t) => input.to?.pedal(d, t),
+  on: (p, v, t) => input.to?.on(p, v, t), off: (p, t) => input.to?.off(p, t), pedal: (d, t) => input.to?.pedal(d, t), foot: (f, v, t) => input.to?.foot?.(f, v, t),
 }, changed);
 
 const piano = new PianoOut(b => midi.send(b));
@@ -39,6 +39,7 @@ export const voice = {
   play(pitch: number, vel: number, at: number, durMs: number, ringMs = durMs, pedalled = false) { if (this.onPiano) piano.play(pitch, vel, at, pedalled ? durMs : ringMs); else sound.play(pitch, vel, at, ringMs); },
   off(pitch: number) { piano.off(pitch); sound.off(pitch); },
   pedal(down: boolean, at: number) { if (this.onPiano) piano.pedal(down, at); },
+  foot(foot: number, value: number, at: number) { if (this.onPiano) piano.foot(foot, value, at); },
   /** The music jumps: end what sounds on the piano. */
   cut() { piano.cut(); },
   finish() { piano.finish(); },

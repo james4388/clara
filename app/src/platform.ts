@@ -36,12 +36,18 @@ export function toB64(b: Uint8Array): string { let s = ''; for (let i = 0; i < b
 export function fromB64(s: string): Uint8Array { const t = atob(s), b = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; }
 
 /** Keys arriving from a connected piano. */
-export interface KeyInput { on(pitch: number, vel: number, at: number): void; off(pitch: number, at: number): void; pedal(down: boolean, at: number): void }
+export interface KeyInput {
+  on(pitch: number, vel: number, at: number): void; off(pitch: number, at: number): void; pedal(down: boolean, at: number): void;
+  /** Every movement of a pedal: 64 sustain, 66 middle, 67 soft, from 0 (up) to 127 (down). */
+  foot?(foot: number, value: number, at: number): void;
+}
 
 export class MidiLink {
   names: string[] = [];
   /** A piano is there that the app can play. */
   playable = false;
+  /** A sustain pedal has been heard from, so one is there. */
+  hasPedal = false;
   /** Messages to leave out, set by whoever plays on the piano. */
   ignore: (status: number, d1: number, d2: number) => boolean = () => false;
   supported = can('midi') || 'requestMIDIAccess' in navigator;
@@ -81,7 +87,7 @@ export class MidiLink {
     if (this.ignore(d[0], d[1], d[2])) return;
     if (kind === 0x90 && d[2] > 0) this.to.on(d[1], d[2], at);
     else if (kind === 0x80 || kind === 0x90) this.to.off(d[1], at);
-    else if (kind === 0xb0 && d[1] === 64) this.to.pedal(d[2] >= 64, at);
+    else if (kind === 0xb0 && (d[1] === 64 || d[1] === 66 || d[1] === 67)) { this.to.foot?.(d[1], d[2], at); if (d[1] === 64) { this.hasPedal = true; this.to.pedal(d[2] >= 64, at); } }
   }
   send(bytes: number[]): void { if (can('midi')) native('midi.out', { bytes }); else for (const o of this.outs) o.send(bytes); }
 }

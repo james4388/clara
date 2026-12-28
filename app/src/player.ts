@@ -99,7 +99,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
         break;
       case 'click': sound.click(e.at, e.accent); break;
       // While practising, the pedal is the player's. Clara's notes are held for as long as they would ring.
-      case 'pedal': if (session.settings.mode === 'watch') voice.pedal(e.down, e.at); break;
+      case 'pedal': if (session.settings.mode === 'watch' && !session.halfPedal) voice.pedal(e.down, e.at); break;
+      case 'foot': if (session.settings.mode === 'watch') voice.foot(e.foot, e.value, e.at); break;
       case 'result': {
         keeper.add(e.result);
         const v = e.result.verdict, cls = v === 'missed' ? 'missed' : v === 'good' ? 'hit' : v;
@@ -119,7 +120,11 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     }
   }
   /** Starting in the middle of a held pedal: the piano has to hold it too. */
-  function pedalNow() { if (session.playing && session.settings.mode === 'watch' && session.pedalAt()) voice.pedal(true, performance.now()); }
+  function pedalNow() {
+    if (!session.playing || session.settings.mode !== 'watch') return;
+    if (!session.halfPedal && session.pedalAt()) voice.pedal(true, performance.now());
+    for (const [foot, value] of session.feetAt()) if (value) voice.foot(foot, value, performance.now());
+  }
   const performing = () => session.settings.mode === 'perform';
   function showLive(v: string) {
     if (session.settings.mode !== 'flow') { live.textContent = keeper.streak >= 5 ? `${keeper.streak} in a row` : ''; live.className = 'live'; return; }
@@ -417,6 +422,6 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   if (prog.lastTick > 0 && prog.lastTick < song.endTick * 0.97) session.seek(prog.lastTick);
   sound.setVolume(settings.volume);
   showDev(); showState();
-  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); });
+  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); if (open.play) { open.play = false; session.seek(0); start(); } });
   return { el, leave() { stop(); alive = false; cancelAnimationFrame(raf); lesson?.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
 }

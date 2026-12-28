@@ -95,5 +95,7 @@ A page takes a while. On iPad it is slower than on Android, because there the re
 - **Cable:** a USB cable from the piano's "USB to Host" port to the iPad or phone. It shows up by itself.
 - **Songs on your piano:** once it is connected by Bluetooth or cable, Clara can play songs on the piano itself instead of the
   iPad or phone. Tap the piano's name at the top and choose **Your piano** next to **Songs play on**.
+- **Recording:** **Record yourself** in the song list keeps your notes and all three pedals. The microphone cannot hear a pedal, so
+  there Clara suggests one when you listen back.
 - **Microphone:** for any piano. Tap **Start listening**. Put the device on the music stand and practise with **Wait for me**.
   **Perform** works by microphone with clear, calm pieces. For dense or fast ones use Bluetooth or a cable.

@@ -346,3 +346,44 @@ test('perform: the speed curve shows what the player did', () => {
   const c = fb.speedCurve(r.p.trace, r.p.bars.map(b => ({ from: r.p.tempo.toSec(b.start), to: r.p.tempo.toSec(b.end) })));
   assert.ok(Math.abs(c[0]! - 2) < 0.05 && Math.abs(c[2]! - 0.5) < 0.05, String(c));
 });
+
+// ---- Recording with the pedals
+
+/** Plays chords with the keys let go early, the foot holding them. */
+function recorded(foot: (r: fb.Recorder) => void, opts = {}) {
+  const r = new fb.Recorder();
+  for (let b = 0; b < 4; b++) [43, 50, 59, 67].forEach((p, i) => { const at = 1000 + b * 1000 + i * 137; r.noteOn(p + b, 60 + i, at); r.noteOff(p + b, at + 90); });
+  foot(r); return r.finish(5600, opts);
+}
+const ticks = (ms: number) => Math.round((ms / 60000) * 100 * 480);
+
+test('recording: the pedal is kept, saved as MIDI and read back the same', () => {
+  const s = recorded(r => { for (let b = 0; b < 4; b++) { r.foot(64, 127, 1050 + b * 1000); r.foot(64, 0, 1970 + b * 1000); } });
+  assert.deepEqual(s.pedals.map(p => [p.tick, p.down]).slice(0, 4), [[ticks(50), true], [ticks(970), false], [ticks(1050), true], [ticks(1970), false]]);
+  assert.equal(s.feet, undefined); assert.equal(s.endTick, ticks(3970));
+  const b = fb.readMidi(fb.writeMidi(s)); fb.autoPedal(b);
+  assert.deepEqual(b.pedals.map(p => [p.tick, p.down]), s.pedals.map(p => [p.tick, p.down])); assert.equal(b.endTick, s.endTick); assert.notEqual(b.pedalSource, 'auto');
+  const p = new fb.PracticeSession(b), rings: number[] = []; p.on(e => { if (e.type === 'sound') rings.push(Math.round(e.ringMs)); }); p.play(0); for (let t = 0; t < 6000; t += 16) p.advance(t);
+  assert.ok(Math.abs(rings[0] - 970) < 3 && Math.abs(rings[3] - (970 - 411)) < 3, String(rings));
+});
+
+test('recording: half pedal, soft and middle pedal come back as they were, in time', () => {
+  const moves: [number, number, number][] = [[67, 127, 400], [64, 30, 1040], [64, 80, 1070], [64, 127, 1100], [64, 45, 1950], [66, 127, 2100], [64, 110, 2200], [67, 0, 2500], [66, 0, 3000], [64, 0, 3900]];
+  const s = fb.readMidi(fb.writeMidi(recorded(r => moves.forEach(([f, v, at]) => r.foot(f, v, at)))));
+  assert.deepEqual(s.feet!.map(f => [f.foot, f.value, f.tick]), moves.map(([f, v, at]) => [f, v, Math.max(0, ticks(at - 1000))]));
+  assert.deepEqual(s.pedals.map(p => p.down), [true, false, true, false]); assert.ok(fb.hasHalfPedal(s));
+  const p = new fb.PracticeSession(s), got: string[] = []; p.on(e => { if (e.type === 'foot') got.push(`${e.foot}=${e.value}@${Math.round(e.at / 50)}`); }); p.play(0); for (let t = 0; t < 6000; t += 16) p.advance(t);
+  assert.deepEqual(got.map(x => x.split('@')[0]), moves.map(([f, v]) => `${f}=${v}`));
+  p.seek(ticks(1500)); assert.deepEqual([...p.feetAt()], [[67, 0], [64, 110], [66, 127]].sort((a, b) => [...p.feetAt().keys()].indexOf(a[0]) - [...p.feetAt().keys()].indexOf(b[0])));
+  // Marks changed by hand win over the fine movements; the other pedals stay.
+  const ed = new fb.Editor(s); ed.pedal('None', () => []); const t = fb.readMidi(fb.writeMidi(s)); assert.equal(t.pedals.length, 0); assert.ok(t.feet!.every(f => f.foot !== 64) && t.feet!.length === 4);
+  ed.undo(); assert.ok(fb.hasHalfPedal(s));
+});
+
+test('recording: a sliding pedal is thinned, a pedal left down ends, and one not used stays unused', () => {
+  const slide = recorded(r => { for (let i = 0; i <= 127; i++) r.foot(64, i, 1500 + i * 3); });
+  assert.ok(slide.feet!.length < 30 && slide.feet!.some(f => f.value === 127)); assert.equal(slide.pedals.length, 2); assert.equal(slide.pedals[1].tick, ticks(4600));
+  const crossing = slide.pedals[0].tick; assert.ok(Math.abs(crossing - ticks(500 + 64 * 3)) <= ticks(4));
+  const dry = fb.readMidi(fb.writeMidi(recorded(() => {}, { dry: true }))); fb.autoPedal(dry); assert.equal(dry.pedals.length, 0);
+  const unknown = fb.readMidi(fb.writeMidi(recorded(() => {}))); fb.autoPedal(unknown); assert.equal(unknown.pedalSource, 'auto'); assert.ok(unknown.pedals.length >= 4);
+});

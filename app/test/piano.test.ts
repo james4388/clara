@@ -67,3 +67,15 @@ each('a random storm of notes, jumps and stops never leaves a key down', r => {
   }
   r.out.finish(); r.go(5000); assert.equal(r.keys.size, 0); assert.equal(r.foot, false); assert.equal(r.strikes, 0);
 });
+
+test('half, soft and middle pedals go through as they are, and none stays down', () => {
+  const r = rig(); try {
+    const sent = () => r.log.filter(x => x.b[0] === 0xb0 && x.b[1] !== 123).map(x => x.b.slice(1).join('='));
+    [[67, 127], [64, 40], [64, 100], [66, 127], [64, 100], [64, 50]].forEach(([f, v], i) => r.out.foot(f, v, r.now + i * 10)); r.go(200);
+    assert.deepEqual(sent(), ['67=127', '64=40', '64=100', '66=127', '64=50']);
+    assert.ok(r.out.isEcho(0xb0, 64, 40) && r.out.isEcho(0xb0, 67, 127) && !r.out.isEcho(0xb0, 67, 60));
+    r.out.cut(); r.go(20); assert.deepEqual(sent().slice(5).sort(), ['64=0', '66=0', '67=0']);
+    r.out.foot(67, 90, r.now); r.out.finish(); r.go(1000); assert.equal(sent().at(-1), '67=0');
+    r.out.foot(66, 90, r.now + 500); r.out.stop(); r.go(1000); assert.notEqual(sent().at(-1), '66=90');
+  } finally { r.done(); }
+});
