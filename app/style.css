@@ -122,6 +122,8 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 .toast { position: fixed; left: 50%; top: calc(188px + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 11px 20px; border-radius: 22px; font-weight: 600; z-index: 20; max-width: min(560px, 90vw); text-align: center; animation: fade .15s; }
 @keyframes fade { from { opacity: 0; } }
 
+.credits { font-size: 13px; }
+
 /* Editor */
 .roll { flex: 1; min-height: 0; width: 100%; touch-action: none; display: block; }
 .edacts { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; min-height: 76px; background: var(--bg); border-top: 1px solid var(--line); }

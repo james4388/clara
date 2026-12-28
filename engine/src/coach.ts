@@ -30,7 +30,7 @@ export function suggest(bars: Record<number, BarStats>, layout: Bar[], speed = 1
   }
   spots.sort((a, b) => b.weight - a.weight || a.fromBar - b.fromBar);
   for (const s of spots) {
-    s.speed = Math.max(0.4, Math.round(speed * (s.weight > 0.4 ? 0.6 : 0.75) * 20) / 20);
+    s.speed = Math.max(0.4, Math.round(Math.min(1.1, speed) * (s.weight > 0.4 ? 0.6 : 0.75) * 20) / 20);
     // Start a bar early: the join is usually part of the problem.
     if (s.fromBar > 0 && s.toBar - s.fromBar < 3) s.fromBar--;
   }

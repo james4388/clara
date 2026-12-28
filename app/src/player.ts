@@ -314,6 +314,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
       midi.names.length ? toggleRow('Sound comes from my piano', settings.speakThroughPiano, v => { settings.speakThroughPiano = v; keepSettings(); }) : h('i'),
       h('h3', 'This song'), ...parts,
       h('button.ghost.wide', { onclick: async () => { const ok = await saveFile(`${song.title.replace(/[^\p{L}\p{N} _-]+/gu, '')}.mid`, writeMidi(song)); if (!ok) toast('Saving a file is not possible here.'); } }, icon('save', 19), 'Save as MIDI, with hands and fingers'),
+      h('p.credits', 'Piano sound: Salamander Grand Piano by Alexander Holm, CC BY 3.0. Sheet music drawn with VexFlow (MIT) and the Bravura font (OFL). The songs included are in the public domain.'),
     ]);
   }
 

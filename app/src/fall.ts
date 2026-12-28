@@ -49,6 +49,44 @@ export class FallView {
     this.pal = pal;
   }
 
+  /** Rounded bars are stamped from small ready-made pictures: drawing hundreds of fresh rounded shapes every frame slows a browser down over time. */
+  private readonly caps = new Map<string, HTMLCanvasElement>();
+  private pill(x: number, y: number, w: number, h: number, r: number, color: string, topOnly = false, bottomOnly = false): void {
+    r = Math.max(1, Math.round(r)); w = Math.max(2, w);
+    { const q = this.dpr, e = Math.round((y + h) * q) / q; y = Math.round(y * q) / q; h = Math.max(1 / q, e - y); }
+    const g = this.g, d = this.dpr, key = `${color}|${Math.round(w * d)}|${r}`;
+    let c = this.caps.get(key);
+    if (!c) {
+      if (this.caps.size > 240) this.caps.clear();
+      c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * d)); c.height = Math.round((r * 2 + 2) * d);
+      const q = c.getContext('2d')!; q.scale(c.width / w, d); q.fillStyle = color; q.beginPath(); q.roundRect(0, 0, w, r * 2 + 2, r); q.fill();
+      this.caps.set(key, c);
+    }
+    const W = c.width, R = r * d;
+    const half = Math.floor((h * d) / 2) / d, a = bottomOnly ? 0 : Math.min(r, half), b = topOnly ? 0 : Math.min(r, half);
+    if (a) g.drawImage(c, 0, 0, W, (a / r) * R, x, y, w, a);
+    if (b) g.drawImage(c, 0, c.height - (b / r) * R, W, (b / r) * R, x, y + h - b, w, b);
+    if (h - a - b > 0) { g.fillStyle = color; g.fillRect(x, y + a, w, h - a - b); }
+  }
+  /** The keyboard at rest, drawn once per layout. */
+  private board: HTMLCanvasElement | null = null;
+  private restBoard(): HTMLCanvasElement {
+    if (this.board) return this.board;
+    const { pal, w, keyH, dpr } = this, c = document.createElement('canvas');
+    c.width = Math.round(w * dpr); c.height = Math.round((keyH + 6) * dpr);
+    const g = c.getContext('2d')!; g.scale(dpr, dpr);
+    g.fillStyle = pal.black; g.fillRect(0, 0, w, keyH + 6);
+    for (const pass of [false, true]) for (const [p, k] of this.keyX) {
+      if (isBlack(p) !== pass) continue;
+      const kh = pass ? keyH * 0.62 : keyH;
+      g.beginPath(); g.roundRect(k.x + (pass ? 0 : 0.5), 6 - (pass ? 0 : 4), k.w - (pass ? 0 : 1), kh + (pass ? 0 : 3), [0, 0, pass ? 4 : 6, pass ? 4 : 6]);
+      g.fillStyle = pass ? pal.black : pal.white; g.fill();
+      if (pass) { g.fillStyle = 'rgba(255,255,255,.09)'; g.fillRect(k.x + k.w * 0.14, 6, k.w * 0.72, kh * 0.86); } else { g.strokeStyle = pal.whiteEdge; g.lineWidth = 1; g.stroke(); }
+    }
+    g.fillStyle = pal.felt; g.fillRect(0, 0, w, 6);
+    return (this.board = c);
+  }
+
   setSong(song: Song, session: PracticeSession): void {
     this.song = song; this.session = session;
     const t = session.tempo;
@@ -71,6 +109,7 @@ export class FallView {
   }
 
   layout(): void {
+    this.board = null; this.caps.clear();
     if (!this.song || !this.w) return;
     let lo = 21, hi = 108;
     if (this.opts.range === 'fit') {
@@ -129,7 +168,7 @@ export class FallView {
   draw(now: number): void {
     this.resize();
     if (!this.w || !this.song) return;
-    const { g, w, h, pal, session: s, opts } = this;
+    const { g, w, h, pal, session: s } = this;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const hit = this.hitY, pps = this.pps, sec = s.sec - (s.countInLeft > 0 ? s.countInLeft : 0), top = sec + hit / pps;
     g.fillStyle = pal.ground; g.fillRect(0, 0, w, h);
@@ -177,7 +216,6 @@ export class FallView {
       g.globalAlpha = (1 - u) * (f.kind === 'missed' ? 0.35 : 0.8); g.fillStyle = gr; g.fillRect(cx - r, hit - r, r * 2, r); g.globalAlpha = 1;
     }
     this.keys(now, sec);
-    if (opts.fingers !== 'off' || opts.labels !== 'off') { /* drawn with each note */ }
     if (this.chord) { g.font = '700 26px ' + FONT; g.textAlign = 'right'; g.textBaseline = 'top'; g.fillStyle = pal.ink; g.fillText(this.chord, w - 16, 14); }
     if (s.countInLeft > 0) {
       const bar = s.bars.find(b => b.end > s.tick) ?? s.bars[0], beat = s.tempo.toSec(bar.start + bar.beat) - s.tempo.toSec(bar.start);
@@ -199,13 +237,12 @@ export class FallView {
     const clip = yb > hit; if (clip) yb = hit;
     if (yb <= yt) return;
     g.globalAlpha = (mine ? 1 : 0.38) * (inLoop ? 1 : 0.35);
-    g.beginPath(); g.roundRect(x, yt, w, yb - yt, clip ? [r, r, 0, 0] : r);
-    if (st === 'missed') { g.lineWidth = 2; g.strokeStyle = pal.wrong; g.globalAlpha *= 0.8; g.stroke(); }
+    if (st === 'missed') { g.lineWidth = 2; g.strokeStyle = pal.wrong; g.globalAlpha *= 0.8; g.strokeRect(x + 1, yt + 1, w - 2, Math.max(2, yb - yt - 2)); }
     else {
-      g.fillStyle = color; g.fill();
-      if (this.start[i] <= sec && mine) { g.fillStyle = pal.onNote; g.globalAlpha *= 0.16; g.fill(); g.globalAlpha /= 0.16; }
+      this.pill(x, yt, w, yb - yt, r, color, clip);
+      if (this.start[i] <= sec && mine) { const o = g.globalAlpha; g.globalAlpha = o * 0.16; g.fillStyle = pal.onNote; g.fillRect(x, yt, w, yb - yt); g.globalAlpha = o; }
     }
-    if (this.selected === n.id) { g.lineWidth = 3; g.strokeStyle = pal.ink; g.stroke(); }
+    if (this.selected === n.id) { g.lineWidth = 3; g.strokeStyle = pal.ink; g.strokeRect(x, yt, w, yb - yt); }
     // Finger and name sit at the leading edge, which reaches the keys first.
     const finger = opts.fingers !== 'off' && n.finger && (opts.fingers === 'auto' || n.fingerSource !== 'auto') ? n.finger : 0;
     let y = Math.min(yb, hit) - 4;
@@ -214,7 +251,7 @@ export class FallView {
     if (finger) {
       const fs = Math.min(19, Math.max(10, w * 0.62));
       const need = fs + 2;
-      if (yb - yt >= need - 3 || true) {
+      {
         g.font = `800 ${fs}px ${FONT}`;
         if (yb - yt < need) { g.fillStyle = pal.ink; g.fillText(String(finger), x + w / 2, yt - 3); }
         else { g.fillStyle = ink; g.fillText(String(finger), x + w / 2, y - 1); y -= fs + 1; }
@@ -231,7 +268,7 @@ export class FallView {
   private keys(now: number, sec: number): void {
     const { g, pal, w, h, keyH, opts, session: s } = this;
     const top = h - keyH;
-    g.fillStyle = pal.felt; g.fillRect(0, top - 6, w, 6);
+    g.drawImage(this.restBoard(), 0, top - 6, w, keyH + 6);
     // What to press next, shown on the keys.
     const next = new Map<number, Note>();
     if (s.settings.mode !== 'watch') {
@@ -239,6 +276,7 @@ export class FallView {
       const soon = list.length && (s.waiting || s.tempo.toSec(list[0].start) - sec < 0.9);
       if (soon) for (const n of list) next.set(n.pitch, n);
     }
+    const lit = new Set<number>();
     const key = opts.fifths(s.tick);
     for (const pass of [false, true]) for (const [p, k] of this.keyX) {
       if (isBlack(p) !== pass) continue;
@@ -247,16 +285,16 @@ export class FallView {
       let c = '';
       if (held) c = held === 'wrong' ? pal.wrong : held === 'free' ? pal.dim : pal[held];
       else if (snd && snd.until > now) c = snd.hand ? pal[snd.hand] : pal.dim;
-      g.beginPath(); g.roundRect(k.x + (pass ? 0 : 0.5), top - (pass ? 0 : 4), k.w - (pass ? 0 : 1), kh - (pass ? 0 : 1) + (pass ? 0 : 4), [0, 0, pass ? 4 : 6, pass ? 4 : 6]);
-      g.fillStyle = pass ? pal.black : pal.white; g.fill();
-      if (!pass) { g.strokeStyle = pal.whiteEdge; g.lineWidth = 1; g.stroke(); }
-      else { g.fillStyle = 'rgba(255,255,255,.09)'; g.fillRect(k.x + k.w * 0.14, top, k.w * 0.72, kh * 0.86); }
-      if (c) { g.beginPath(); g.roundRect(k.x + (pass ? 0 : 1), top, k.w - (pass ? 0 : 2), kh - 2, [0, 0, pass ? 4 : 5, pass ? 4 : 5]); g.globalAlpha = held ? 0.95 : 0.7; g.fillStyle = c; g.fill(); g.globalAlpha = 1; }
+      const kx = k.x + (pass ? 0 : 1), kw = k.w - (pass ? 0 : 2), kr = pass ? 4 : 5;
+      // A lit white key is painted before its black neighbours, which are then put back on top.
+      if (pass && !c && !next.has(p)) { if (lit.has(p - 1) || lit.has(p + 1)) { const b = this.restBoard(), d = this.dpr; g.drawImage(b, k.x * d, 6 * d, k.w * d, kh * d, k.x, top, k.w, kh); } continue; }
+      if (c) { lit.add(p); g.globalAlpha = held ? 0.95 : 0.7; if (pass) { g.fillStyle = pal.black; g.fillRect(kx, top, kw, kh - 2); } this.pill(kx, top, kw, kh - 2, kr, c, false, true); g.globalAlpha = 1; }
       const n = next.get(p);
       if (n && !held) {
         const pulse = s.waiting ? 0.55 + 0.35 * Math.sin(now / 190) : 0.45;
-        g.beginPath(); g.roundRect(k.x + (pass ? 0 : 1), top, k.w - (pass ? 0 : 2), kh - 2, [0, 0, pass ? 4 : 5, pass ? 4 : 5]);
-        g.globalAlpha = pulse; g.fillStyle = pal[n.hand as 'R' | 'L']; g.fill(); g.globalAlpha = 1;
+        lit.add(p);
+        if (pass) { g.fillStyle = pal.black; g.fillRect(kx, top, kw, kh - 2); }
+        g.globalAlpha = pulse; this.pill(kx, top, kw, kh - 2, kr, pal[n.hand as 'R' | 'L'], false, true); g.globalAlpha = 1;
         const f = opts.fingers !== 'off' && n.finger && (opts.fingers === 'auto' || n.fingerSource !== 'auto') ? n.finger : 0;
         if (f && k.w > 11) { const rr = Math.min(12, k.w * 0.42), cy = top + kh - rr - (pass ? 7 : 24); g.beginPath(); g.arc(k.x + k.w / 2, cy, rr, 0, 7); g.fillStyle = pal.white; g.fill(); g.fillStyle = pal.keyInk; g.font = `800 ${rr * 1.35}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(f), k.x + k.w / 2, cy + 0.5); }
       }
