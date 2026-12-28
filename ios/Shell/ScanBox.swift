@@ -25,16 +25,9 @@ final class ScanBox: NSObject, URLSessionDownloadDelegate {
 
     /// The file behind an address like /scan/seg.zip.
     func file(_ path: String) -> URL? {
-        if path == "/scan/ort.wasm.gz" { return Bundle.main.url(forResource: "ort.wasm", withExtension: "gz") ?? packaged }
+        if path == "/scan/ort.wasm.gz" { return Bundle.shipped("ort.wasm", "gz") }
         for name in Self.names where path == "/scan/\(name).zip" { return place(name) }
         return nil
-    }
-    private var packaged: URL? {
-        #if SWIFT_PACKAGE
-        return Bundle.module.url(forResource: "ort.wasm", withExtension: "gz")
-        #else
-        return nil
-        #endif
     }
 
     /// Returns whether the message was for this part.

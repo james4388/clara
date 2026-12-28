@@ -43,7 +43,9 @@ start, permissions, microphone, camera, files and back gesture in Robolectric, a
 photos and 20 clean pages with known notes, the download and the Android reader's Java code on a computer, and the iPad's way of
 reading in WebKit, from the same private address the iPad shell uses.
 
-Not tested yet: the Swift shell has never been compiled, `android/` has not been opened in Android Studio, and nothing has run on a
+The Swift shell compiles in Xcode 27 for the simulator.
+
+Not tested yet: the package has not been opened in Swift Playground, `android/` has not been opened in Android Studio, and nothing has run on a
 real iPad or phone with a real piano. How long a page takes to scan on a phone or an iPad is not known yet.
 
 Credits and licences: [THIRD_PARTY.md](THIRD_PARTY.md).

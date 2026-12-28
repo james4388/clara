@@ -36,9 +36,22 @@ installs without a cable.
 
 ### Without a Mac
 
-1. Install **Swift Playground** from the App Store on the iPad.
-2. Save `Clara.swiftpm.zip` to the Files app and tap it once to unpack it.
-3. Tap `Clara.swiftpm`, then the play button.
+This needs iPadOS 18 or later. No Apple developer account and no computer.
+
+1. Install **Swift Playground** from the App Store on the iPad. Do this first, so the iPad knows what to do with the file.
+2. Save `Clara.swiftpm.zip` to the **Files** app and tap it once. A second item named `Clara` appears beside it.
+3. Tap that one. It opens in Swift Playground. If it opens as a folder instead, go back, hold your finger on it, and
+   look for Swift Playground under **Open With** or **Share**.
+4. Tap **Run App**, the triangle above the code. The first time takes a while. Clara then fills the screen.
+5. Say yes when it asks for Bluetooth, the microphone or the camera, each at first use.
+
+To leave Clara, tap the red Swift button at the top right, then **Stop**. To play again, open Swift Playground, tap Clara and tap
+**Run App**.
+
+If it says the build failed, send a picture of the message.
+
+For a newer version, delete the old `Clara` in Files first, then unpack the new zip. Whether songs and progress carry over is not
+known yet, so save any song you edited to Files before you do.
 
 ## Android phone or tablet
 

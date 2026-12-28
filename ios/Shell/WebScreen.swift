@@ -105,7 +105,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
     // MARK: Serving the page
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-        var file = Bundle.main.url(forResource: "clara", withExtension: "html") ?? Self.packagePage, kind = "text/html; charset=utf-8"
+        var file = Bundle.shipped("clara", "html"), kind = "text/html; charset=utf-8"
         if let path = task.request.url?.path, path.hasPrefix("/scan/") { file = scan.file(path); kind = "application/octet-stream" } // scan
         guard let url = file, let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
             task.didFailWithError(URLError(.fileDoesNotExist)); return
@@ -128,12 +128,15 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         web.load(URLRequest(url: URL(string: "clara://app/index.html")!))
     }
+}
 
-    private static var packagePage: URL? {
-        #if SWIFT_PACKAGE
-        return Bundle.module.url(forResource: "clara", withExtension: "html")
-        #else
+extension Bundle {
+    /// A file that came with the app. Swift Playground may keep them in a bundle inside the app's own.
+    static func shipped(_ name: String, _ kind: String) -> URL? {
+        if let url = main.url(forResource: name, withExtension: kind) { return url }
+        for inner in main.urls(forResourcesWithExtension: "bundle", subdirectory: nil) ?? [] {
+            if let url = Bundle(url: inner)?.url(forResource: name, withExtension: kind) { return url }
+        }
         return nil
-        #endif
     }
 }

@@ -21,6 +21,7 @@ let package = Package(
                 .bluetoothAlways(purposeString: "Clara connects to your piano over Bluetooth to see which keys you play."),
                 .camera(purposeString: "Clara takes photos of sheet music to turn it into songs. They stay on this iPad."),
                 .microphone(purposeString: "Clara listens to your piano to check the notes you play. Sound stays on this iPad."),
+                .outgoingNetworkConnections(),
             ]
         )
     ],
