@@ -1,10 +1,10 @@
 /** Sheet music view. The engine decides what to write; VexFlow engraves it, one line at a time as it comes into view. */
 import { Accidental, BarlineType, Beam, Dot, Formatter, Fraction, Renderer, Stave, StaveConnector, StaveNote, StaveTie, Tuplet, Voice, VoiceMode, VexFlow } from 'vexflow/bravura';
-import { buildScore } from '../../engine/src/index.ts';
+import { buildScore, pedalSpans } from '../../engine/src/index.ts';
 import type { Note, PracticeSession, Score, ScoreBar, ScoreItem, ScorePitch, Song } from '../../engine/src/index.ts';
 
 const KEYS = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
-const TOP = 34, GAP = 96, SYSTEM = 252;
+const TOP = 34, GAP = 96, PLAIN = 252, WITH_PEDAL = 288;
 
 interface Line { from: number; to: number; el: HTMLElement; drawn: boolean; widths: number[]; xs: { tick: number; x: number }[]; notes: Map<number, SVGElement[]> }
 
@@ -21,6 +21,10 @@ export class SheetView {
   private lit: SVGElement[] = [];
   scale = 1;
   fingers: 'off' | 'file' | 'auto' = 'auto';
+  /** Write pedal marks under the lower staff. */
+  pedal = false;
+  private spans: { from: number; to: number; change: boolean }[] = [];
+  private sys = PLAIN;
   ink = '#222';
   private readonly marks = new Map<number, string>();
   onBar: (bar: number) => void = () => {};
@@ -48,6 +52,7 @@ export class SheetView {
     const w = this.el.clientWidth - 24;
     if (!this.song || w < 200 || (!force && w === this.width)) return;
     this.width = w;
+    this.spans = this.pedal ? pedalSpans(this.song) : []; this.sys = this.spans.length ? WITH_PEDAL : PLAIN;
     const usable = w / this.scale;
     const need = this.score.bars.map(b => this.estimate(b));
     this.lines = []; this.inner.replaceChildren(this.head); this.curLine = -1; this.lit = [];
@@ -57,7 +62,7 @@ export class SheetView {
       while (j < need.length && (j === i || (sum + need[j] <= usable && j - i < 8))) sum += need[j++];
       const last = j >= need.length, stretch = last && sum < usable * 0.7 ? 1.15 : (usable - lead) / (sum - lead);
       const widths = need.slice(i, j).map((n, k) => n * stretch + (k === 0 ? lead : 0));
-      const el = document.createElement('div'); el.className = 'system'; el.dataset.i = String(this.lines.length); el.style.height = `${SYSTEM * this.scale}px`;
+      const el = document.createElement('div'); el.className = 'system'; el.dataset.i = String(this.lines.length); el.style.height = `${this.sys * this.scale}px`;
       this.inner.append(el);
       this.lines.push({ from: i, to: j, el, drawn: false, widths, xs: [], notes: new Map() });
       i = j;
@@ -72,7 +77,7 @@ export class SheetView {
   }
 
   private fill(): void {
-    const top = this.el.scrollTop - 200, bottom = this.el.scrollTop + this.el.clientHeight + 300, hh = SYSTEM * this.scale;
+    const top = this.el.scrollTop - 200, bottom = this.el.scrollTop + this.el.clientHeight + 300, hh = this.sys * this.scale;
     this.lines.forEach((l, i) => { if (!l.drawn && (i + 1) * hh > top && i * hh < bottom) this.drawLine(l); });
   }
 
@@ -82,10 +87,10 @@ export class SheetView {
     const holder = document.createElement('div'); l.el.append(holder);
     const r = new Renderer(holder, Renderer.Backends.SVG);
     const total = l.widths.reduce((a, b) => a + b, 0) + 14;
-    r.resize(total * this.scale, SYSTEM * this.scale);
+    r.resize(total * this.scale, this.sys * this.scale);
     const ctx = r.getContext(); ctx.scale(this.scale, this.scale);
     ctx.setFillStyle(this.ink); ctx.setStrokeStyle(this.ink);
-    let x = 4;
+    let x = 4, lowest = TOP + GAP + 78;
     const open = new Map<number, { note: StaveNote; i: number }>();
     const byId = new Map(this.song.notes.map(n => [n.id, n]));
     for (let b = l.from; b < l.to; b++) {
@@ -123,9 +128,10 @@ export class SheetView {
         v.voice.draw(ctx, staves[v.staff]);
         beams.forEach(bm => { bm.setStyle({ fillStyle: this.ink, strokeStyle: this.ink }); bm.setContext(ctx).draw(); });
         v.tuplets.forEach(t => t.setContext(ctx).draw());
-        if (this.fingers !== 'off') { ctx.save(); ctx.setFont('system-ui', 10.5, 'bold'); ctx.setFillStyle(this.ink); v.items.forEach((it, k) => { if (it.pitches.length) this.drawFingers(ctx, v.notes[k], it.pitches, v.stem ? v.stem > 0 : v.staff === 0, staves[v.staff], byId); }); ctx.restore(); }
+        if (this.fingers !== 'off') { ctx.save(); ctx.setFont('system-ui', 10.5, 'bold'); ctx.setFillStyle(this.ink); v.items.forEach((it, k) => { if (it.pitches.length) lowest = Math.max(lowest, this.drawFingers(ctx, v.notes[k], it.pitches, v.stem ? v.stem > 0 : v.staff === 0, staves[v.staff], byId)); }); ctx.restore(); }
         v.items.forEach((it, k) => {
           const n = v.notes[k];
+          if (v.staff && it.pitches.length) lowest = Math.max(lowest, ...n.getYs().map(q => q + 8), n.hasStem() ? n.getStemExtents().topY : 0, n.hasStem() ? n.getStemExtents().baseY : 0);
           const nx = n.getAbsoluteX() + 5, t = Math.round(it.start);
           if (it.pitches.length || !xs.has(t)) xs.set(t, nx);
           it.pitches.forEach((p, pi) => {
@@ -144,7 +150,38 @@ export class SheetView {
     }
     for (const o of open.values()) new StaveTie({ firstNote: o.note, lastNote: undefined, firstIndexes: [o.i], lastIndexes: [o.i] } as unknown as ConstructorParameters<typeof StaveTie>[0]).setContext(ctx).draw();
     l.xs.push({ tick: this.score.bars[l.to - 1].bar.end, x: x - 4 });
+    if (this.spans.length) this.drawPedal(ctx, l, Math.min(this.sys - 12, lowest + 22));
     this.shade(l);
+  }
+
+  /** Pedal marks: Ped, a line while it is held, a peak where it changes, a hook where it lifts. Suggested ones stand in brackets with a dashed line. */
+  private drawPedal(ctx: ReturnType<Renderer['getContext']>, l: Line, y: number): void {
+    const from = this.score.bars[l.from].bar.start, to = this.score.bars[l.to - 1].bar.end, auto = this.song.pedalSource === 'auto';
+    const at = (t: number) => { const xs = l.xs; let k = 0; while (k + 1 < xs.length && xs[k + 1].tick <= t) k++; const p = xs[k], q = xs[k + 1] ?? p; return p.x - 5 + (q.x - p.x) * (q.tick > p.tick ? Math.max(0, Math.min(1, (t - p.tick) / (q.tick - p.tick))) : 0); };
+    ctx.save(); ctx.setFillStyle(this.ink); ctx.setStrokeStyle(this.ink); ctx.setLineWidth(1.3);
+    this.spans.forEach((s, i) => {
+      if (s.to <= from || s.from >= to) return;
+      const next = this.spans[i + 1], joins = !!next?.change;
+      let x = s.from < from ? l.xs[0].x - 8 : at(s.from);
+      if (s.from >= from) {
+        if (s.change) x = at(this.spans[i - 1].to) + 5;
+        else {
+          let w = 25; ctx.setFont('Bravura', 23, 'normal');
+          if (auto) { ctx.save(); ctx.setFont('Georgia, serif', 17, 'normal'); ctx.fillText('(', x - 5, y + 1); ctx.fillText(')', x + 25, y + 1); ctx.restore(); w = 33; }
+          ctx.fillText('\uE650', x, y); x += w;
+        }
+      }
+      const end = s.to >= to - 1 && !(joins && next.from < to) ? l.xs[l.xs.length - 1].x : at(s.to) - (joins ? 5 : 2);
+      const lift = s.to <= to + 1;
+      if (auto) ctx.setLineDash([5, 3]);
+      if (end > x) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(end, y); ctx.stroke(); }
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      if (joins && s.to < to - 1) { ctx.moveTo(end, y); ctx.lineTo(end + 5, y - 9); ctx.lineTo(end + 10, y); }
+      else if (lift) { ctx.moveTo(Math.max(x, end), y); ctx.lineTo(Math.max(x, end), y - 8); }
+      ctx.stroke();
+    });
+    ctx.restore();
   }
 
   private voice(items: ScoreItem[], sb: ScoreBar, clef: 'treble' | 'bass', staff: number, vi: number, count: number) {
@@ -174,13 +211,14 @@ export class SheetView {
   }
 
   /** Finger numbers go on last, clear of stems and beams: above the right hand, below the left. */
-  private drawFingers(ctx: ReturnType<Renderer['getContext']>, n: StaveNote, ps: ScorePitch[], above: boolean, stave: Stave, by: Map<number, Note>) {
+  private drawFingers(ctx: ReturnType<Renderer['getContext']>, n: StaveNote, ps: ScorePitch[], above: boolean, stave: Stave, by: Map<number, Note>): number {
     const list = ps.filter(p => !p.tieIn).map(p => by.get(p.id)).filter(x => x && x.finger && (this.fingers === 'auto' || x.fingerSource !== 'auto')) as Note[];
-    if (!list.length) return;
+    if (!list.length) return 0;
     const ys = n.getYs(), st = n.hasStem() ? n.getStemExtents() : null;
     const tips = [...ys, ...(st ? [st.topY, st.baseY] : [])];
     let y = above ? Math.min(...tips, stave.getYForLine(0) + 4) - 7 : Math.max(...tips, stave.getYForLine(4) - 4) + 15;
     for (const x of above ? list : list.reverse()) { ctx.fillText(String(x.finger), n.getAbsoluteX() + 2.5, y); y += above ? -11 : 11; }
+    return above ? 0 : y - 11;
   }
 
   mark(id: number, cls: string): void {
@@ -206,7 +244,7 @@ export class SheetView {
     let i = Math.max(0, this.curLine);
     const end = (l: Line) => this.score.bars[l.to - 1].bar.end, start = (l: Line) => this.score.bars[l.from].bar.start;
     if (!(tick >= start(this.lines[i]) && tick < end(this.lines[i]))) { i = this.lines.findIndex(l => tick < end(l)); if (i < 0) i = this.lines.length - 1; }
-    const l = this.lines[i], hh = SYSTEM * this.scale;
+    const l = this.lines[i], hh = this.sys * this.scale;
     if (!l.drawn) this.drawLine(l);
     if (i !== this.curLine) {
       this.curLine = i;

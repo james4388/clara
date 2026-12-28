@@ -9,6 +9,8 @@ export interface FallOptions {
   labels: 'off' | LabelStyle;
   keyLabels: boolean;
   fingers: 'off' | 'file' | 'auto';
+  /** Draw the pedal lane when the song has marks to show. */
+  pedal: boolean;
   range: 'fit' | 'full';
   zoom: number;
   fifths: (tick: number) => { fifths: number; minor: boolean };
@@ -39,6 +41,10 @@ export class FallView {
   readonly states = new Map<number, State>();
   private flashes: { pitch: number; t: number; hand: 'R' | 'L'; kind: State }[] = [];
   selected: number | null = null;
+  /** The player's own pedal, once their piano has sent one. */
+  foot: { down: boolean; at: number } | null = null;
+  /** Width of the pedal lane at the left, 0 without one. */
+  private gut = 0;
   chord = '';
 
   constructor(opts: FallOptions, pal: Palette) {
@@ -111,6 +117,7 @@ export class FallView {
   layout(): void {
     this.board = null; this.caps.clear();
     if (!this.song || !this.w) return;
+    this.gut = this.opts.pedal && this.session.pedals.length ? (this.w < 600 ? 26 : 40) : 0;
     let lo = 21, hi = 108;
     if (this.opts.range === 'fit') {
       lo = 127; hi = 0;
@@ -129,9 +136,9 @@ export class FallView {
     if (isBlack(lo)) lo--; if (isBlack(hi)) hi++;
     let whites = 0;
     for (let p = lo; p <= hi; p++) if (!isBlack(p)) whites++;
-    const ww = this.w / whites, bw = ww * 0.6;
+    const ww = (this.w - this.gut) / whites, bw = ww * 0.6;
     this.keyX.clear();
-    let x = 0;
+    let x = this.gut;
     for (let p = lo; p <= hi; p++) {
       if (isBlack(p)) { const off = { 1: -0.58, 3: -0.42, 6: -0.6, 8: -0.5, 10: -0.4 }[p % 12]!; this.keyX.set(p, { x: x + off * bw, w: bw }); }
       else { this.keyX.set(p, { x, w: ww }); x += ww; }
@@ -187,7 +194,7 @@ export class FallView {
       const t = this.barSec[i]; if (t < sec - 0.2) continue; if (t > top) break;
       const y = hit - (t - sec) * pps;
       g.fillStyle = pal.bar; g.fillRect(0, y, w, 1);
-      g.fillStyle = pal.dim; g.fillText(String(i + 1), 8, y - 5);
+      g.fillStyle = pal.dim; g.fillText(String(i + 1), this.gut + 8, y - 5);
     }
     if (loop) {
       const a = hit - (s.tempo.toSec(loop.from) - sec) * pps, b = hit - (s.tempo.toSec(loop.to) - sec) * pps;
@@ -198,6 +205,7 @@ export class FallView {
       for (const y of [a, b]) if (y > 0 && y < hit) g.fillRect(0, y - 1, w, 2);
     }
 
+    if (this.gut) this.pedalLane(sec, hit, pps);
     // Notes.
     const mine = (n: Note) => s.settings.mode === 'watch' ? n.hand !== null && (s.settings.hands === 'both' || n.hand === s.settings.hands) : s.isMine(n);
     const from = this.first(sec - this.longest - 0.05);
@@ -218,12 +226,49 @@ export class FallView {
       g.globalAlpha = (1 - u) * (f.kind === 'missed' ? 0.35 : 0.8); g.fillStyle = gr; g.fillRect(cx - r, hit - r, r * 2, r); g.globalAlpha = 1;
     }
     this.keys(now, sec);
+    if (this.gut) this.pedalFoot(now, sec);
     if (this.chord) { g.font = '700 26px ' + FONT; g.textAlign = 'right'; g.textBaseline = 'top'; g.fillStyle = pal.ink; g.fillText(this.chord, w - 16, 14); }
     if (s.countInLeft > 0) {
       const bar = s.bars.find(b => b.end > s.tick) ?? s.bars[0], beat = s.tempo.toSec(bar.start + bar.beat) - s.tempo.toSec(bar.start);
       const n = Math.ceil(s.countInLeft / beat - 0.001);
       g.font = '800 130px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = pal.ink; g.globalAlpha = 0.25 + 0.6 * ((s.countInLeft / beat) % 1 || 1); g.fillText(String(n), w / 2, hit * 0.45); g.globalAlpha = 1;
     }
+  }
+
+  /** Held pedal as a ribbon that falls with the notes: press where it begins, lift where it ends. Suggested pedal is drawn in outline. */
+  private pedalLane(sec: number, hit: number, pps: number): void {
+    const { g, pal, gut } = this, w = gut < 30 ? 12 : 18, x = Math.round((gut - w) / 2), own = this.song.pedalSource !== 'auto';
+    g.fillStyle = pal.ground2; g.fillRect(0, 0, gut, hit); g.fillStyle = pal.bar; g.fillRect(gut - 1, 0, 1, hit);
+    g.save(); g.beginPath(); g.rect(0, 0, gut, hit); g.clip();
+    for (const p of this.session.pedals) {
+      if (p.to < sec) continue;
+      const yb = hit - (p.from - sec) * pps - 1, yt = Math.min(yb - 4, hit - (p.to - sec) * pps + 5);
+      if (yb < 0) break;
+      g.beginPath(); g.roundRect(x + 1, yt, w - 2, yb - yt, Math.min(5, (yb - yt) / 2));
+      g.globalAlpha = own ? 1 : 0.24; g.fillStyle = pal.good; g.fill(); g.globalAlpha = 1;
+      if (!own) { g.lineWidth = 1.5; g.strokeStyle = pal.good; g.stroke(); }
+      // The press is what the foot has to catch, so that edge is solid.
+      g.fillStyle = pal.good; g.fillRect(x, yb - 4, w, 4);
+    }
+    g.restore();
+  }
+  /** The pedal itself, beside the keys: down when it should be, with a dot for the player's own foot. */
+  private pedalFoot(now: number, sec: number): void {
+    const { g, pal, gut, h, keyH } = this, top = h - keyH, want = this.session.pedalAt(sec), w = gut < 30 ? 16 : 22, ph = Math.min(keyH * 0.52, 76), x = (gut - w) / 2, y = top + (keyH - ph) / 2 - 8 + (want ? 5 : 0);
+    g.fillStyle = pal.black; g.fillRect(0, top - 6, gut, keyH + 6); g.fillStyle = pal.felt; g.fillRect(0, top - 6, gut, 6);
+    g.beginPath(); g.roundRect(x + w * 0.28, top, w * 0.44, y - top + 8, 0); g.fillStyle = 'rgba(255,255,255,.18)'; g.fill();
+    g.beginPath(); g.roundRect(x, y, w, ph, [w * 0.3, w * 0.3, w * 0.5, w * 0.5]);
+    g.fillStyle = want ? pal.good : 'rgba(255,255,255,.14)'; g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = want ? pal.good : 'rgba(255,255,255,.4)';
+    const f = this.foot;
+    if (f) {
+      // A change of pedal takes a moment, so only a foot that stays wrong is shown as wrong.
+      const near = this.session.pedals.some(p => Math.abs(p.from - sec) < 0.35 || Math.abs(p.to - sec) < 0.35), off = f.down !== !!want && !near && this.session.playing && now - f.at > 250;
+      if (off) { g.strokeStyle = pal.wrong; g.lineWidth = 3; }
+      g.stroke();
+      if (f.down) { g.beginPath(); g.arc(gut / 2, y + ph - w * 0.52, w * 0.27, 0, 7); g.fillStyle = off ? pal.wrong : want ? pal.black : pal.white; g.fill(); }
+    } else g.stroke();
+    g.font = `600 ${gut < 30 ? 9 : 11}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = want ? pal.good : 'rgba(255,255,255,.6)'; g.fillText(want ? 'Hold' : 'Up', gut / 2, h - 8);
   }
 
   private note(n: Note, i: number, sec: number, hit: number, pps: number, mine: boolean, inLoop: boolean): void {

@@ -8,7 +8,6 @@ export interface Sound {
   click(at: number, accent: boolean): void;
   quiet(): void;
   setVolume(v: number): void;
-  setPedal(down: boolean): void;
   /** Call from a tap, before any sound. */
   unlock(): void;
 }
@@ -28,7 +27,6 @@ class WebPiano implements Sound {
   private out: GainNode | null = null;
   private live: { pitch: number; src: AudioBufferSourceNode; g: GainNode; end: number; held: boolean }[] = [];
   private volume = 0.8;
-  private pedal = false;
   private loading = false;
   private readonly samples: Record<string, string>;
   constructor(samples: Record<string, string>) { this.samples = samples; }
@@ -68,7 +66,6 @@ class WebPiano implements Sound {
     if (this.live.length > 72) this.release(this.live.shift()!, ac.currentTime);
   }
   private release(n: { src: AudioBufferSourceNode; g: GainNode; end: number }, t: number) {
-    if (this.pedal && t !== ctx!.currentTime) t += 0.6;
     if (n.end <= t) return;
     n.end = t;
     n.g.gain.cancelScheduledValues(t);
@@ -86,7 +83,6 @@ class WebPiano implements Sound {
   }
   quiet(): void { if (!ctx) return; for (const n of this.live) { n.g.gain.cancelScheduledValues(0); n.g.gain.setTargetAtTime(0, ctx.currentTime, 0.03); try { n.src.stop(ctx.currentTime + 0.25); } catch { /* already over */ } } this.live = []; }
   setVolume(v: number): void { this.volume = v; if (this.out) this.out.gain.value = v; }
-  setPedal(d: boolean): void { this.pedal = d; }
 }
 
 class NativePiano implements Sound {
@@ -100,7 +96,6 @@ class NativePiano implements Sound {
   click(at: number, accent: boolean): void { native('sound.click', { wait: this.wait(at), accent }); }
   quiet(): void { native('sound.quiet'); }
   setVolume(v: number): void { native('sound.volume', { v }); }
-  setPedal(down: boolean): void { native('sound.pedal', { down }); }
 }
 
 export const makeSound = (samples: Record<string, string>): Sound => (can('sound') ? new NativePiano(samples) : new WebPiano(samples));

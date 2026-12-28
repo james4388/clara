@@ -1,4 +1,4 @@
-import { autoFinger, readMidi, readMusicXmlFile, songTimes, writeMidi, Recorder } from '../../engine/src/index.ts';
+import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songTimes, writeMidi, Recorder } from '../../engine/src/index.ts';
 import type { Song } from '../../engine/src/index.ts';
 import { DATA, hearing, input, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
 import { h, icon, sheetPanel, toast } from './dom.ts';
@@ -29,13 +29,13 @@ export function loadBuiltIn(id: string): Song {
   const s = b.load();
   const song = typeof s === 'string' ? readMidi(fromB64(DATA.songs[s]), { title: b.title }) : s;
   song.title = b.title; song.composer = b.composer;
-  autoFinger(song);
+  autoFinger(song); autoPedal(song);
   return song;
 }
 export function loadStored(s: StoredSong): Song {
   const song = readMidi(s.data, { title: s.title });
   song.composer = s.composer;
-  autoFinger(song);
+  autoFinger(song); autoPedal(song);
   return song;
 }
 

@@ -123,7 +123,7 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 .toast { position: fixed; left: 50%; top: calc(188px + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 11px 20px; border-radius: 22px; font-weight: 600; z-index: 20; max-width: min(560px, 90vw); text-align: center; animation: fade .15s; }
 @keyframes fade { from { opacity: 0; } }
 
-.credits { font-size: 13px; }
+.credits { font-size: 13px; } .note { font-size: 13px; color: var(--soft); padding: 6px 0 8px; border-bottom: 1px solid var(--line); }
 
 /* Editor */
 .roll { flex: 1; min-height: 0; width: 100%; touch-action: none; display: block; }

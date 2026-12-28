@@ -1,5 +1,5 @@
 /** Note editor: time runs left to right, pitch goes up. */
-import { Editor, PracticeSession, autoFinger, buildBars, noteLabel, songKeys, keyAt, writeMidi } from '../../engine/src/index.ts';
+import { Editor, PracticeSession, autoFinger, buildBars, noteLabel, pedalSpans, songKeys, keyAt, writeMidi } from '../../engine/src/index.ts';
 import type { Hand, Note, Song } from '../../engine/src/index.ts';
 import { input, onTheme, palette, sound } from './app.ts';
 import { h, icon, segmented, toast } from './dom.ts';
@@ -20,7 +20,9 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
   let x0 = 0, y0 = 0, sx = 0.13, sy = 15; // scroll in px, px per tick, px per semitone
   let W = 0, H = 0;
   let session: PracticeSession | null = null;
-  const KEYW = 46, RULER = 26;
+  const KEYW = 46, RULER = 26, LANE = 38;
+  /** Pedal stretch being looked at, by its place in the list. */
+  let ped = -1, pedGhost: { i: number; from: number; to: number } | null = null, spans = pedalSpans(song);
 
   const canvas = h('canvas.roll'), g = canvas.getContext('2d')!;
   const X = (t: number) => KEYW + t * sx - x0, T = (x: number) => (x - KEYW + x0) / sx;
@@ -43,7 +45,7 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
     toast(id === open.id ? 'Saved.' : 'Saved as your own copy. The original is unchanged.');
     done({ id, song });
   }
-  function changed() { for (const id of [...sel]) if (!song.notes.some(n => n.id === id)) sel.delete(id); keys = songKeys(song); bars = buildBars(song.meters, ppq, song.endTick); showActs(); draw(); }
+  function changed() { for (const id of [...sel]) if (!song.notes.some(n => n.id === id)) sel.delete(id); keys = songKeys(song); bars = buildBars(song.meters, ppq, song.endTick); spans = pedalSpans(song); if (ped >= spans.length) ped = -1; showActs(); draw(); }
 
   const b = (label: string, f: () => void, ic?: string, cls = '') => h('button.act', { type: 'button', class: cls, onclick: () => { f(); changed(); }, 'aria-label': label }, ic ? icon(ic, 19) : null, ic ? null : label);
   const grids: [string, string][] = [[String(ppq), '1/4'], [String(ppq / 2), '1/8'], [String(ppq / 4), '1/16'], [String(ppq / 3), 'triplet']];
@@ -53,6 +55,13 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
     if (tool === 'add') {
       actions.replaceChildren(h('div.grp', h('small', 'New notes for'), segmented<Hand>('Hand', [['L', 'Left'], ['R', 'Right']], addHand, v => { addHand = v; })),
         h('div.grp', h('small', 'Length'), segmented('Length', [[String(ppq / 4), '1/16'], [String(ppq / 2), '1/8'], [String(ppq), '1/4'], [String(ppq * 2), '1/2'], [String(ppq * 4), '1']], String(addLen), v => { addLen = Number(v); })), snap, h('p.hint', 'Tap an empty place to add a note.'));
+      return;
+    }
+    if (ped >= 0) {
+      const edge = (d: number) => ed.pedal('Pedal length', l => l.map((s, i) => (i === ped ? { from: s.from, to: Math.max(s.from + ppq / 4, s.to + d) } : s)));
+      actions.replaceChildren(h('strong.count', 'Pedal'), h('p.hint', 'Drag either end, or the middle to move it.'),
+        h('div.grp', h('small', 'Length'), b('Shorter', () => edge(-grid)), b('Longer', () => edge(grid))),
+        h('div.grp', b('Delete', () => { const i = ped; ped = -1; ed.pedal('Delete pedal', l => l.filter((_, k) => k !== i)); }, 'trash', 'danger'), b('Remove all', () => { ped = -1; ed.pedal('No pedal', () => []); }), b('Done', () => { ped = -1; })), snap);
       return;
     }
     if (!sel.size) {
@@ -79,11 +88,11 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
   function draw() {
     const r = canvas.getBoundingClientRect(), d = Math.min(2.5, devicePixelRatio || 1);
     if (!r.width) return;
-    W = r.width; H = r.height;
-    if (canvas.width !== Math.round(W * d) || canvas.height !== Math.round(H * d)) { canvas.width = Math.round(W * d); canvas.height = Math.round(H * d); }
+    W = r.width; H = r.height - LANE;
+    if (canvas.width !== Math.round(W * d) || canvas.height !== Math.round(r.height * d)) { canvas.width = Math.round(W * d); canvas.height = Math.round(r.height * d); }
     y0 = Math.max(0, Math.min(y0, 88 * sy - (H - RULER))); x0 = Math.max(0, Math.min(x0, Math.max(0, song.endTick * sx - W * 0.4)));
     const pal = palette(); g.setTransform(d, 0, 0, d, 0, 0);
-    g.fillStyle = pal.ground; g.fillRect(0, 0, W, H);
+    g.fillStyle = pal.ground; g.fillRect(0, 0, W, H + LANE);
     g.fillStyle = pal.ground2; for (let p = 21; p <= 108; p++) if (isBlack(p)) g.fillRect(KEYW, Y(p), W, sy);
     g.fillStyle = pal.line; for (let p = 21; p <= 108; p++) if (p % 12 === 0 || p % 12 === 5) g.fillRect(KEYW, Y(p) + sy - 1, W, 1);
     for (const br of bars) {
@@ -106,17 +115,62 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
     g.fillStyle = pal.white; g.fillRect(0, RULER, KEYW - 1, H);
     for (let p = 21; p <= 108; p++) { const y = Y(p); if (y + sy < RULER || y > H) continue; if (isBlack(p)) { g.fillStyle = pal.black; g.fillRect(0, y, KEYW * 0.6, sy); } else { g.fillStyle = pal.whiteEdge; if (p % 12 === 0 || p % 12 === 5) g.fillRect(0, y + sy - 0.5, KEYW, 0.8); if (p % 12 === 0) { g.fillStyle = pal.keyInk; g.font = `600 11px ${FONT}`; g.textAlign = 'right'; g.textBaseline = 'middle'; g.fillText('C' + (p / 12 - 1), KEYW - 6, y + sy / 2); } } }
     g.fillStyle = pal.ground; g.fillRect(0, 0, KEYW, RULER);
+    drawLane(pal);
+  }
+
+  /** The pedal under the notes: one block for each time it is held. */
+  function drawLane(pal: ReturnType<typeof palette>) {
+    g.fillStyle = pal.ground2; g.fillRect(0, H, W, LANE); g.fillStyle = pal.bar; g.fillRect(0, H, W, 1);
+    const own = song.pedalSource !== 'auto';
+    g.save(); g.beginPath(); g.rect(KEYW, H, W, LANE); g.clip();
+    for (const br of bars) if (X(br.start) > KEYW && X(br.start) < W) { g.fillStyle = pal.bar; g.fillRect(X(br.start), H, 1.5, LANE); }
+    [...spans, ...(pedGhost && pedGhost.i < 0 ? [pedGhost] : [])].forEach((s, i) => {
+      const q = pedGhost && pedGhost.i === i ? pedGhost : s, x = X(q.from) + 1, w = Math.max(5, X(q.to) - X(q.from) - 2);
+      if (x + w < KEYW || x > W) return;
+      g.beginPath(); g.roundRect(x, H + 9, w, LANE - 18, 5); g.fillStyle = pal.good; g.globalAlpha = own ? 0.9 : 0.24; g.fill(); g.globalAlpha = 1;
+      g.lineWidth = i === ped ? 3 : 1.5; g.strokeStyle = i === ped ? pal.ink : pal.good; g.stroke();
+    });
+    if (session) { g.fillStyle = pal.felt; g.fillRect(X(session.tick), H, 2, LANE); }
+    g.restore();
+    g.fillStyle = pal.ground2; g.fillRect(0, H + 1, KEYW, LANE); g.fillStyle = pal.dim; g.font = `600 12px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Pedal', KEYW / 2, H + LANE / 2 + 1);
   }
 
   // ---- touch
+  const snapTo = (t: number) => Math.max(0, Math.round(t / grid) * grid);
+  let pedPart: 'from' | 'to' | 'all' | 'new' = 'all';
+  function pedDown(x: number) {
+    const i = spans.findIndex(s => x >= X(s.from) - 7 && x <= X(s.to) + 7);
+    sel.clear(); ped = i; mode = 'pedal';
+    if (i < 0) pedPart = 'new';
+    else { const s = spans[i], a = x - X(s.from), z = X(s.to) - x, near = Math.min(18, (X(s.to) - X(s.from)) / 3); pedPart = a < near ? 'from' : z < near ? 'to' : 'all'; }
+    showActs(); draw();
+  }
+  function pedMove(dx: number) {
+    if (pedPart === 'new') { const a = snapTo(T(Math.min(from.x, from.x + dx))), z = snapTo(T(Math.max(from.x, from.x + dx))); pedGhost = z > a ? { i: -1, from: a, to: z } : null; return; }
+    const s = spans[ped], d = dx / sx;
+    pedGhost = pedPart === 'from' ? { i: ped, from: Math.min(snapTo(s.from + d), s.to - grid / 2), to: s.to } : pedPart === 'to' ? { i: ped, from: s.from, to: Math.max(snapTo(s.to + d), s.from + grid / 2) } : { i: ped, from: Math.max(0, s.from + Math.round(d / grid) * grid), to: Math.max(0, s.from + Math.round(d / grid) * grid) + s.to - s.from };
+  }
+  function pedUp() {
+    let q = pedGhost; pedGhost = null;
+    if (!q && pedPart === 'new' && !moved) {
+      // A tap in an empty place holds the pedal to the end of that bar, or to the next press.
+      const t = Math.max(0, Math.floor(T(from.x) / grid) * grid), br = bars.find(x => x.end > t); if (!br) return;
+      const beat = br.start + Math.floor((t - br.start) / br.beat) * br.beat; q = { i: -1, from: beat, to: Math.min(br.end, spans.find(s => s.from > beat)?.from ?? Infinity) };
+    }
+    if (!q) return;
+    const n = q; ed.pedal(n.i < 0 ? 'Add pedal' : 'Move pedal', l => [...l.filter((_, k) => k !== n.i).flatMap(s => s.to <= n.from || s.from >= n.to ? [s] : s.from < n.from ? [{ from: s.from, to: n.from }] : s.to > n.to ? [{ from: n.to, to: s.to }] : []), { from: n.from, to: n.to }]);
+    spans = pedalSpans(song); ped = spans.findIndex(s => s.from >= n.from - 1 && s.from < n.from + ppq / 2); changed();
+  }
   const at = (x: number, y: number) => { let best: Note | null = null; for (const n of song.notes) { const a = X(n.start), z = Math.max(a + 14, X(n.start + n.dur)); if (n.hand && x >= a - 5 && x <= z + 3 && y >= Y(n.pitch) - 4 && y <= Y(n.pitch) + sy + 4 && (!best || Math.abs(Y(n.pitch) + sy / 2 - y) < Math.abs(Y(best.pitch) + sy / 2 - y))) best = n; } return best; };
   const pts = new Map<number, { x: number; y: number }>();
-  let mode: 'none' | 'pan' | 'box' | 'drag' | 'zoom' | 'key' = 'none', from = { x: 0, y: 0, x0: 0, y0: 0 }, hitNote: Note | null = null, moved = false, zoom = { dx: 1, dy: 1, sx, sy, t: 0, p: 0 };
+  let mode: 'none' | 'pedal' | 'pan' | 'box' | 'drag' | 'zoom' | 'key' = 'none', from = { x: 0, y: 0, x0: 0, y0: 0 }, hitNote: Note | null = null, moved = false, zoom = { dx: 1, dy: 1, sx, sy, t: 0, p: 0 };
   const xy = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId); const p = xy(e); pts.set(e.pointerId, p);
     if (pts.size === 2) { const [a, b2] = [...pts.values()]; mode = 'zoom'; box = null; ghost = null; const cx = (a.x + b2.x) / 2, cy = (a.y + b2.y) / 2; zoom = { dx: Math.max(30, Math.abs(a.x - b2.x)), dy: Math.max(30, Math.abs(a.y - b2.y)), sx, sy, t: T(cx), p: (cy - RULER + y0) / sy }; return; }
     from = { ...p, x0, y0 }; moved = false; hitNote = at(p.x, p.y);
+    if (p.y >= H && p.x >= KEYW) { pedDown(p.x); return; }
+    if (ped >= 0) { ped = -1; showActs(); }
     if (p.x < KEYW) { mode = 'key'; hear({ pitch: P(p.y) }); return; }
     if (tool === 'select' && hitNote) { if (!sel.has(hitNote.id)) { if (!e.shiftKey) sel.clear(); sel.add(hitNote.id); hear(hitNote); showActs(); } mode = 'drag'; }
     else mode = tool === 'select' ? 'box' : 'pan';
@@ -130,14 +184,16 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
       x0 = zoom.t * sx - (cx - KEYW); y0 = zoom.p * sy - (cy - RULER); draw(); return;
     }
     const dx = p.x - from.x, dy = p.y - from.y; if (Math.hypot(dx, dy) > 6) moved = true; if (!moved) return;
-    if (mode === 'pan') { x0 = from.x0 - dx; y0 = from.y0 - dy; }
+    if (mode === 'pedal') pedMove(dx);
+    else if (mode === 'pan') { x0 = from.x0 - dx; y0 = from.y0 - dy; }
     else if (mode === 'box') box = { x: Math.min(from.x, p.x), y: Math.min(from.y, p.y), x2: Math.max(from.x, p.x), y2: Math.max(from.y, p.y) };
     else if (mode === 'drag') ghost = { dt: Math.round(dx / sx / grid) * grid, dp: -Math.round(dy / sy) };
     draw();
   });
   const end = (e: PointerEvent) => {
     if (!pts.delete(e.pointerId)) return; if (mode === 'zoom') { if (!pts.size) mode = 'none'; return; }
-    if (mode === 'box') { if (box) { const [t1, t2, p1, p2] = [T(box.x), T(box.x2), P(box.y2), P(box.y)]; if (!e.shiftKey) sel.clear(); for (const n of song.notes) if (n.hand && n.start < t2 && n.start + n.dur > t1 && n.pitch >= p1 && n.pitch <= p2) sel.add(n.id); } else sel.clear(); box = null; showActs(); }
+    if (mode === 'pedal') pedUp();
+    else if (mode === 'box') { if (box) { const [t1, t2, p1, p2] = [T(box.x), T(box.x2), P(box.y2), P(box.y)]; if (!e.shiftKey) sel.clear(); for (const n of song.notes) if (n.hand && n.start < t2 && n.start + n.dur > t1 && n.pitch >= p1 && n.pitch <= p2) sel.add(n.id); } else sel.clear(); box = null; showActs(); }
     else if (mode === 'drag' && ghost) { const q = ghost; ghost = null; ed.move(sel, q.dt, q.dp); if (q.dp) { const n = song.notes.find(n2 => sel.has(n2.id)); if (n) hear(n); } changed(); }
     else if (mode === 'pan' && !moved && tool === 'add') { if (hitNote) { sel.clear(); sel.add(hitNote.id); tool = 'select'; toolSeg.set('select'); showActs(); } else { const t = Math.max(0, Math.floor(T(from.x) / grid) * grid), p = P(from.y); if (p >= 21 && p <= 108) { ed.add({ pitch: p, start: t, dur: addLen, hand: addHand }); hear({ pitch: p }); changed(); } } }
     mode = 'none'; draw();
@@ -151,7 +207,7 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
     sound.unlock();
     if (session) { stopPlay(); return; }
     session = new PracticeSession(song, { mode: 'watch' }); const first = sel.size ? Math.min(...song.notes.filter(n => sel.has(n.id)).map(n => n.start)) : Math.max(0, T(KEYW + 4)); session.seek(first);
-    session.on(e => { if (e.type === 'sound') sound.play(e.note.pitch, e.note.vel, e.at, e.durMs); else if (e.type === 'ended') stopPlay(); });
+    session.on(e => { if (e.type === 'sound') sound.play(e.note.pitch, e.note.vel, e.at, e.ringMs); else if (e.type === 'ended') stopPlay(); });
     session.play(performance.now()); playBtn.replaceChildren(icon('pause'));
     const step = () => { if (!session) return; session.advance(performance.now()); if (!session) return; const x = X(session.tick); if (x > W * 0.8) x0 += (x - W * 0.3); draw(); raf = requestAnimationFrame(step); }; step();
   }
@@ -159,7 +215,7 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
 
   const onKey = (e: KeyboardEvent) => {
     if ((e.target as Element).closest('input,select')) return; const mod = e.metaKey || e.ctrlKey; let used = true;
-    if (mod && e.key.toLowerCase() === 'z') { if (e.shiftKey) ed.redo(); else ed.undo(); } else if (e.key === 'Backspace' || e.key === 'Delete') { ed.remove(sel); sel.clear(); }
+    if (mod && e.key.toLowerCase() === 'z') { if (e.shiftKey) ed.redo(); else ed.undo(); } else if (e.key === 'Backspace' || e.key === 'Delete') { if (ped >= 0) { const i = ped; ped = -1; ed.pedal('Delete pedal', l => l.filter((_, k) => k !== i)); } else { ed.remove(sel); sel.clear(); } }
     else if (e.key === 'ArrowUp') ed.move(sel, 0, 1); else if (e.key === 'ArrowDown') ed.move(sel, 0, -1); else if (e.key === 'ArrowLeft') ed.move(sel, -grid, 0); else if (e.key === 'ArrowRight') ed.move(sel, grid, 0);
     else if (/^[1-5]$/.test(e.key)) ed.setFinger(sel, Number(e.key)); else if (e.key === 'l') ed.setHand(sel, 'L'); else if (e.key === 'r' && !mod) ed.setHand(sel, 'R'); else used = false;
     if (used) { e.preventDefault(); changed(); }

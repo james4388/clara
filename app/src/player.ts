@@ -1,4 +1,4 @@
-import { LessonRunner, PracticeSession, ScoreKeeper, autoFinger, assignParts, chordName, keyAt, planSong, songKeys, suggest, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
+import { LessonRunner, PracticeSession, ScoreKeeper, autoFinger, assignParts, autoPedal, chordName, keyAt, planSong, songKeys, suggest, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
 import type { HandChoice, Mode, Note, PartRole, PracticeEvent, Song, Suggestion } from '../../engine/src/index.ts';
 import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, settings, sound, themeChanged } from './app.ts';
 import { h, icon, onShape, segmented, shape, sheetPanel, toast, toggleRow } from './dom.ts';
@@ -15,13 +15,14 @@ const SPEEDS = [0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenSong, tick: number) => void): { el: HTMLElement; leave(): void } {
   let song = open.song;
   const prog = loadProgress(open.id);
-  let session = new PracticeSession(song, { mode: 'watch', windowMs: settings.windowMs, ...prog.settings, loop: null });
+  let session = new PracticeSession(song, { mode: 'watch', windowMs: settings.windowMs, ...prog.settings, suggestedPedal: settings.pedal === 'auto', loop: null });
   let keeper = new ScoreKeeper(session.bars, prog.bars);
   let keys = songKeys(song);
   let lesson: LessonRunner | null = null;
   let shift = 0;
 
-  const fallOpts = (): FallOptions => ({ labels: settings.labels, keyLabels: settings.keyLabels, fingers: settings.fingers, range: settings.range, zoom: settings.zoom, fifths: t => keyAt(keys, t) });
+  const showPedal = () => settings.pedal === 'auto' || (settings.pedal === 'file' && song.pedalSource !== 'auto');
+  const fallOpts = (): FallOptions => ({ labels: settings.labels, keyLabels: settings.keyLabels, fingers: settings.fingers, pedal: showPedal(), range: settings.range, zoom: settings.zoom, fifths: t => keyAt(keys, t) });
   const fall = new FallView(fallOpts(), palette());
   const sheet = new SheetView();
   const live = h('div.live', { 'aria-live': 'off' });
@@ -90,12 +91,12 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
         if (settings.speakThroughPiano && midi.names.length) {
           const w = Math.max(0, e.at - performance.now());
           setTimeout(() => midi.send([0x90, e.note.pitch, e.note.vel]), w); setTimeout(() => midi.send([0x80, e.note.pitch, 0]), w + e.durMs);
-        } else sound.play(e.note.pitch, e.note.vel, e.at, e.durMs);
+        } else sound.play(e.note.pitch, e.note.vel, e.at, e.ringMs);
         setTimeout(() => { if (session.playing) fall.sounding.set(e.note.pitch, { hand: e.note.hand, until: performance.now() + Math.max(90, e.durMs - 25) }); }, Math.max(0, e.at - performance.now()));
         hearing.own(e.note.pitch, Math.max(0, e.at - performance.now()) + 320);
         break;
       case 'click': sound.click(e.at, e.accent); break;
-      case 'pedal': sound.setPedal(e.down); break;
+      case 'pedal': if (settings.speakThroughPiano && midi.names.length) setTimeout(() => midi.send([0xb0, 64, e.down ? 127 : 0]), Math.max(0, e.at - performance.now())); break;
       case 'result': {
         keeper.add(e.result);
         const v = e.result.verdict, cls = v === 'missed' ? 'missed' : v === 'good' ? 'hit' : v;
@@ -129,7 +130,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   };
   const chordAlready = (p: number) => { const h = fall.held.get(p); return h === 'R' || h === 'L'; };
   const release = (p: number) => { fall.held.delete(p); };
-  input.to = { on: (p, v, t) => take(p, v, t), off: p => release(p), pedal: () => {} };
+  input.to = { on: (p, v, t) => take(p, v, t), off: p => release(p), pedal: down => { fall.foot = { down, at: performance.now() }; } };
 
   // Touch: keys play, the note area scrubs, a tap on a still note edits it.
   const touches = new Map<number, { key: number | null; y: number; tick: number; moved: boolean; sec: number }>();
@@ -175,7 +176,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   }
   let toldConnect = false;
   function stopClock() { if (startedAt) { const ms = performance.now() - startedAt; playedMs += ms; addPractice(ms); startedAt = 0; } native('awake', { on: false }); save(); }
-  function stop() { session.pause(); sound.quiet(); sound.setPedal(false); if (settings.speakThroughPiano) midi.send([0xb0, 123, 0]); fall.sounding.clear(); stopClock(); showState(); }
+  function stop() { session.pause(); sound.quiet(); if (settings.speakThroughPiano) { midi.send([0xb0, 64, 0]); midi.send([0xb0, 123, 0]); } fall.sounding.clear(); stopClock(); showState(); }
   function seek(t: number) { sound.quiet(); fall.sounding.clear(); session.seek(t); if (!session.settings.loop && t === 0) newRun(); }
   function newRun() { keeper = new ScoreKeeper(session.bars, prog.bars); fall.clearMarks(); sheet.clearMarks(); live.textContent = ''; }
   function set(p: Parameters<PracticeSession['update']>[0]) { session.update(p); showState(); mapDirty = true; save(); }
@@ -203,9 +204,9 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     placeGrips();
   }
   function applyView() { stage.dataset.view = settings.view; viewSeg.set(settings.view); viewBtn.replaceChildren(VIEW[settings.view]); viewBtn.setAttribute('aria-label', `View: ${VIEW[settings.view]}. Tap to change.`);
-    const low = shape() === 'short'; sheet.scale = settings.view === 'both' ? (low ? Math.max(0.6, Math.min(0.92, (stage.clientHeight * 0.5) / 212)) : 0.92) : low ? 0.95 : shape() === 'narrow' ? 0.95 : 1.12; requestAnimationFrame(() => { fall.resize(); sheet.layout(true); sheet.update(session.tick, false); }); }
+    const low = shape() === 'short'; sheet.scale = settings.view === 'both' ? (low ? Math.max(0.6, Math.min(0.92, (stage.clientHeight * 0.5) / (showPedal() && song.pedals.length ? 250 : 212))) : 0.92) : low ? 0.95 : shape() === 'narrow' ? 0.95 : 1.12; requestAnimationFrame(() => { fall.resize(); sheet.layout(true); sheet.update(session.tick, false); }); }
   function refreshOpts() { fall.opts = fallOpts(); fall.pal = palette(); fall.layout(); }
-  function look() { refreshOpts(); sheet.ink = palette().ink; sheet.fingers = settings.fingers; sheet.layout(true); mapDirty = true; }
+  function look() { refreshOpts(); sheet.ink = palette().ink; sheet.fingers = settings.fingers; sheet.pedal = showPedal(); sheet.layout(true); mapDirty = true; }
 
   function load(s: Song) {
     const { settings: st } = session, tick = session.tick;
@@ -254,7 +255,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   // ---- panels
   function quickEdit(n: Note) {
     fall.selected = n.id;
-    const redo = () => { autoFinger(song); fall.setSong(song, session); look(); persist(); };
+    const redo = () => { autoFinger(song); autoPedal(song); session.pedalsChanged(); fall.setSong(song, session); look(); persist(); };
     const hand = segmented('Hand', [['L', 'Left hand'], ['R', 'Right hand']], n.hand as 'L' | 'R', v => { n.hand = v; if (n.fingerSource !== 'user') { n.finger = 0; n.fingerSource = 'auto'; } redo(); });
     const fingers = segmented('Finger', [['0', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']], n.fingerSource === 'auto' ? '0' : String(n.finger), v => { n.finger = Number(v); n.fingerSource = n.finger ? 'user' : 'auto'; redo(); });
     sheetPanel('This note', [h('p', 'Hand'), hand, h('p', 'Finger'), fingers, h('button.ghost.wide', { onclick: () => { document.querySelector('.scrim')?.remove(); goEdit({ id: open.id, song }, n.start); } }, icon('edit', 19), 'Open the full editor')], () => { fall.selected = null; });
@@ -302,17 +303,20 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   }
   function endLesson() { lesson?.stop(); lesson = null; lessonBar.hidden = true; session.update({ loop: null }); sheet.refreshLoop(); showState(); mapDirty = true; }
 
+  const pedalNote = () => song.pedalSource === 'auto' ? 'This song came without pedal marks, so these are a suggestion. Trust your ear over them.' : song.pedals.length ? 'These pedal marks are the song\'s own.' : song.pedalSource === 'user' ? 'You took the pedal marks out of this song.' : 'No pedal here: this piece sounds clearer without it.';
   function settingsPanel() {
     const s = session.settings;
     const choice = <T extends string>(name: string, opts: [T, string][], v: T, f: (v: T) => void) => h('div.row.col', h('span', name), segmented(name, opts, v, f));
     const slide = (name: string, min: number, max: number, step: number, v: number, f: (v: number) => void, fmt: (v: number) => string) => { const o = h('output', fmt(v)), i = h('input', { type: 'range', min, max, step, value: v, 'aria-label': name }); i.addEventListener('input', () => { o.textContent = fmt(Number(i.value)); f(Number(i.value)); }); return h('label.row', h('span', name), i, o); };
     const keep = () => { keepSettings(); look(); };
     const roles: [PartRole, string][] = [['R', 'Right hand'], ['L', 'Left hand'], ['split', 'Split by itself'], ['backing', 'Backing'], ['off', 'Silent']];
-    const parts = song.parts.map(p => { const sel = h('select', { 'aria-label': `Role of ${p.name || 'track ' + (p.index + 1)}` }, ...roles.map(([v, t]) => { const o = h('option', { value: v }, t); o.selected = v === p.role; return o; })); sel.addEventListener('change', () => { const r = song.parts.map(x => x.role); r[p.index] = sel.value as PartRole; assignParts(song, r); if (sel.value === 'off') song.notes = song.notes.filter(n => n.part !== p.index); autoFinger(song); load(song); persist(); }); return h('label.row', h('span', p.name || `Track ${p.track + 1}`, h('small', `${p.noteCount} notes`)), sel); });
+    const parts = song.parts.map(p => { const sel = h('select', { 'aria-label': `Role of ${p.name || 'track ' + (p.index + 1)}` }, ...roles.map(([v, t]) => { const o = h('option', { value: v }, t); o.selected = v === p.role; return o; })); sel.addEventListener('change', () => { const r = song.parts.map(x => x.role); r[p.index] = sel.value as PartRole; assignParts(song, r); if (sel.value === 'off') song.notes = song.notes.filter(n => n.part !== p.index); autoFinger(song); autoPedal(song); load(song); persist(); }); return h('label.row', h('span', p.name || `Track ${p.track + 1}`, h('small', `${p.noteCount} notes`)), sel); });
     sheetPanel('Settings', [
       h('h3', 'On the notes'),
       choice('Note names', [['off', 'Off'], ['letters', 'C D E'], ['octaves', 'C4 D4'], ['solfege', 'Do Re Mi']], settings.labels, v => { settings.labels = v; keep(); }),
       choice('Finger hints', [['off', 'Off'], ['file', 'From file'], ['auto', 'All']], settings.fingers, v => { settings.fingers = v; keep(); if (v === 'file' && !song.notes.some(n => n.fingerSource === 'file' || n.fingerSource === 'user')) toast('This file has no fingerings of its own.'); }),
+      choice('Pedal hints', [['off', 'Off'], ['file', 'From file'], ['auto', 'All']], settings.pedal, v => { settings.pedal = v; session.update({ suggestedPedal: v === 'auto' }); keep(); if (v === 'file' && song.pedalSource === 'auto') toast('This song has no pedal marks of its own.'); }),
+      h('p.note', pedalNote()),
       toggleRow('Names on the keys', settings.keyLabels, v => { settings.keyLabels = v; keep(); }),
       toggleRow('Chord names', settings.chords, v => { settings.chords = v; keep(); }),
       choice('Keyboard', [['fit', 'Fit the song'], ['full', 'All 88 keys']], settings.range, v => { settings.range = v; keep(); }),

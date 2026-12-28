@@ -8,6 +8,7 @@
  */
 import type { Hand, Note, Song } from './types.ts';
 import { TempoMap, buildBars } from './time.ts';
+import { pedalSpans } from './pedal.ts';
 import type { Bar } from './time.ts';
 
 export type Mode =
@@ -40,19 +41,21 @@ export interface PracticeSettings {
   rampTo: number;
   /** Timing window for flow mode, each side, in ms of real time. */
   windowMs: number;
+  /** Let notes ring with a pedal that was suggested, not only with one the song came with. */
+  suggestedPedal: boolean;
 }
 
 export const defaultSettings: PracticeSettings = {
   mode: 'watch', hands: 'both', speed: 1, loop: null, playOther: true, playMine: false, playBacking: true,
-  metronome: false, countInBeats: 0, ramp: false, rampStep: 0.05, rampTo: 1, windowMs: 180,
+  metronome: false, countInBeats: 0, ramp: false, rampStep: 0.05, rampTo: 1, windowMs: 180, suggestedPedal: true,
 };
 
 export type Verdict = 'good' | 'early' | 'late' | 'missed';
 export interface NoteResult { note: Note; verdict: Verdict; /** Real ms, negative = early. 0 in wait mode. */ deltaMs: number; /** Wrong keys tried before this note in wait mode. */ slips: number }
 
 export type PracticeEvent =
-  /** Make a sound at wall time `at` (may be a little ahead). */
-  | { type: 'sound'; note: Note; at: number; durMs: number }
+  /** Make a sound at wall time `at` (may be a little ahead). The key stays down for `durMs`; with the pedal the string rings for `ringMs`. */
+  | { type: 'sound'; note: Note; at: number; durMs: number; ringMs: number }
   | { type: 'click'; at: number; accent: boolean; countIn: boolean }
   | { type: 'pedal'; at: number; down: boolean }
   | { type: 'result'; result: NoteResult }
@@ -241,6 +244,21 @@ export class PracticeSession {
     this.sendSounds(now, Math.min(stop - 1e-6, barrier, this.pos + (this.lookaheadMs / 1000) * speed));
   }
 
+  private spans: { from: number; to: number }[] | null = null;
+  /** Times the pedal is held, in seconds. Empty when it is only a suggestion and those are off. */
+  get pedals(): { from: number; to: number }[] {
+    if (this.song.pedalSource === 'auto' && !this.settings.suggestedPedal) return [];
+    return (this.spans ??= pedalSpans(this.song).map(s => ({ from: this.tempo.toSec(s.from), to: this.tempo.toSec(s.to) })));
+  }
+  /** Call after changing song.pedals. */
+  pedalsChanged(): void { this.spans = null; }
+  /** The span holding the pedal at this moment, if any. */
+  pedalAt(sec = this.pos): { from: number; to: number } | null {
+    const l = this.pedals; let lo = 0, hi = l.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (l[m].to <= sec) lo = m + 1; else hi = m; }
+    return l[lo] && l[lo].from <= sec ? l[lo] : null;
+  }
+
   private sendSounds(now: number, upTo: number) {
     const { speed, playOther, playMine, playBacking, mode } = this.settings;
     const at = (sec: number) => now + ((sec - this.pos) * 1000) / speed;
@@ -248,11 +266,13 @@ export class PracticeSession {
     while (this.cursor < notes.length && this.startSec[this.cursor] <= upTo + 1e-9) {
       const i = this.cursor++, n = notes[i];
       const on = mode === 'watch' ? (n.hand ? true : playBacking) : !n.hand ? playBacking : this.isMine(n) ? playMine : playOther;
-      if (on) this.emit({ type: 'sound', note: n, at: at(this.startSec[i]), durMs: ((this.endSec[i] - this.startSec[i]) * 1000) / speed });
+      if (!on) continue;
+      const end = this.endSec[i], held = this.pedalAt(end - 0.01);
+      this.emit({ type: 'sound', note: n, at: at(this.startSec[i]), durMs: ((end - this.startSec[i]) * 1000) / speed, ringMs: ((Math.max(end, held ? held.to : 0) - this.startSec[i]) * 1000) / speed });
     }
     if (upTo > this.sounded) {
       if (this.settings.metronome) for (const c of this.clicks) if (c.sec > this.sounded && c.sec <= upTo) this.emit({ type: 'click', at: at(c.sec), accent: c.accent, countIn: false });
-      for (const p of this.song.pedals) { const s = this.tempo.toSec(p.tick); if (s > this.sounded && s <= upTo) this.emit({ type: 'pedal', at: at(s), down: p.down }); }
+      for (const p of this.pedals) for (const [s, down] of [[p.to, false], [p.from, true]] as const) if (s > this.sounded && s <= upTo) this.emit({ type: 'pedal', at: at(s), down });
       this.sounded = upTo;
     }
   }

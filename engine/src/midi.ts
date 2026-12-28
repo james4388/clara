@@ -220,6 +220,7 @@ export function readMidi(data: Uint8Array | ArrayBuffer, opts: ReadOptions = {})
   let down = false;
   const lead = song.parts.filter(p => p.role !== 'backing').map(p => p.index).find(i => pedals.some(p => p.part === i));
   song.pedals = pedals.filter(p => (lead === undefined || p.part === lead) && p.down !== down && ((down = p.down), true));
+  if (texts.some(t => t.text === NO_PEDAL)) { song.pedals = []; song.pedalSource = 'user'; }
   if (!fingers.length) textFingers(song, texts);
   return song;
 }
@@ -268,6 +269,9 @@ export interface WriteOptions {
   fingering?: boolean;
 }
 
+/** Text left in a file whose owner took all pedal marks out, so that none are suggested again. */
+const NO_PEDAL = 'pedal: none';
+
 /** Writes a format 1 file: tempo track, right hand (channel 1), left hand (channel 2), then backing parts. */
 export function writeMidi(song: Song, opts: WriteOptions = {}): Uint8Array {
   const withFingers = opts.fingering ?? true;
@@ -288,6 +292,7 @@ export function writeMidi(song: Song, opts: WriteOptions = {}): Uint8Array {
   for (const t of song.tempos) { const us = Math.min(0xffffff, Math.round(60000000 / t.bpm)); meta.push({ tick: t.tick, order: 1, bytes: [0xff, 0x51, 3, us >> 16, (us >> 8) & 255, us & 255] }); }
   for (const m of song.meters) meta.push({ tick: m.tick, order: 1, bytes: [0xff, 0x58, 4, m.num, Math.round(Math.log2(m.den)), 24, 8] });
   for (const k of song.keys) meta.push({ tick: k.tick, order: 1, bytes: [0xff, 0x59, 2, k.fifths & 255, k.minor ? 1 : 0] });
+  if (song.pedalSource === 'user' && !song.pedals.length) meta.push({ tick: 0, order: 2, bytes: text(1, NO_PEDAL) });
   for (const m of song.markers) meta.push({ tick: m.tick, order: 2, bytes: text(6, m.text) });
   tracks.push(track(meta, end));
 
@@ -304,7 +309,8 @@ export function writeMidi(song: Song, opts: WriteOptions = {}): Uint8Array {
   (['R', 'L'] as const).forEach((h, ch) => {
     const evs: Ev[] = [{ tick: 0, order: 0, bytes: text(3, h === 'R' ? 'Right hand' : 'Left hand') }, { tick: 0, order: 0, bytes: [0xc0 | ch, 0] }];
     let last: boolean | undefined;
-    for (const p of song.pedals) if (pedalParts.has(p.part) && p.down !== last) { evs.push({ tick: p.tick, order: 2, bytes: [0xb0 | ch, 64, p.down ? 127 : 0] }); last = p.down; }
+    // A suggestion is worked out afresh each time, so it never turns into the song's own marks.
+    if (song.pedalSource !== 'auto') for (const p of song.pedals) if (pedalParts.has(p.part) && p.down !== last) { evs.push({ tick: p.tick, order: 2, bytes: [0xb0 | ch, 64, p.down ? 127 : 0] }); last = p.down; }
     tracks.push(track([...evs, ...noteEvents(song.notes.filter(n => n.hand === h), ch)], end));
   });
   let next = 2;

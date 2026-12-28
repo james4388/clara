@@ -1,9 +1,11 @@
 /** Editing with undo. Every change goes through Editor.run so it can be taken back. */
 import { byTime } from './types.ts';
-import type { Hand, Note, Song } from './types.ts';
+import type { Hand, Note, PedalEvent, Song } from './types.ts';
 import { autoFinger } from './fingering.ts';
+import { autoPedal, pedalSpans, setPedals } from './pedal.ts';
 
-interface Entry { label: string; before: Map<number, Note | null>; after: Map<number, Note | null> }
+interface Pedalling { pedals: PedalEvent[]; source: Song['pedalSource'] }
+interface Entry { label: string; before: Map<number, Note | null>; after: Map<number, Note | null>; pedals: [Pedalling, Pedalling] | null }
 
 export class Editor {
   readonly song: Song;
@@ -19,11 +21,11 @@ export class Editor {
   get dirty() { return this.canUndo; }
 
   private run(label: string, change: () => void): void {
-    const before = new Map(this.song.notes.map(n => [n.id, { ...n }]));
+    const before = new Map(this.song.notes.map(n => [n.id, { ...n }])), foot = this.foot();
     change();
     this.song.notes.sort(byTime);
     if (this.refinger && this.song.notes.some(n => n.fingerSource === 'auto')) autoFinger(this.song);
-    const e: Entry = { label, before: new Map(), after: new Map() };
+    const e: Entry = { label, before: new Map(), after: new Map(), pedals: null };
     const seen = new Set<number>();
     for (const n of this.song.notes) {
       seen.add(n.id);
@@ -31,21 +33,25 @@ export class Editor {
       if (!o || (Object.keys(n) as (keyof Note)[]).some(k => o[k] !== n[k])) { e.before.set(n.id, o ?? null); e.after.set(n.id, { ...n }); }
     }
     for (const [id, o] of before) if (!seen.has(id)) { e.before.set(id, o); e.after.set(id, null); }
-    if (!e.before.size) return;
+    if (e.before.size && this.song.pedalSource === 'auto') autoPedal(this.song);
+    { const now = this.foot(); if (now.source !== foot.source || JSON.stringify(now.pedals) !== JSON.stringify(foot.pedals)) e.pedals = [foot, now]; }
+    if (!e.before.size && !e.pedals) return;
     this.undoStack.push(e);
     if (this.undoStack.length > 200) this.undoStack.shift();
     this.redoStack = [];
     this.fixEnd();
   }
-  private put(m: Map<number, Note | null>) {
+  private foot(): Pedalling { return { pedals: this.song.pedals, source: this.song.pedalSource }; }
+  private put(m: Map<number, Note | null>, p?: Pedalling) {
+    if (p) { this.song.pedals = p.pedals; this.song.pedalSource = p.source; }
     const keep = this.song.notes.filter(n => !m.has(n.id));
     for (const n of m.values()) if (n) keep.push({ ...n });
     this.song.notes.splice(0, this.song.notes.length, ...keep.sort(byTime));
     this.fixEnd();
   }
   private fixEnd() { this.song.endTick = this.song.notes.reduce((m, n) => Math.max(m, n.start + n.dur), 0); }
-  undo(): boolean { const e = this.undoStack.pop(); if (!e) return false; this.put(e.before); this.redoStack.push(e); return true; }
-  redo(): boolean { const e = this.redoStack.pop(); if (!e) return false; this.put(e.after); this.undoStack.push(e); return true; }
+  undo(): boolean { const e = this.undoStack.pop(); if (!e) return false; this.put(e.before, e.pedals?.[0]); this.redoStack.push(e); return true; }
+  redo(): boolean { const e = this.redoStack.pop(); if (!e) return false; this.put(e.after, e.pedals?.[1]); this.undoStack.push(e); return true; }
 
   private pick(ids: Iterable<number>): Note[] { const s = new Set(ids); return this.song.notes.filter(n => s.has(n.id)); }
 
@@ -75,6 +81,10 @@ export class Editor {
     const part = this.song.notes.find(x => x.hand === n.hand)?.part ?? 0;
     this.run('Add note', () => { this.song.notes.push({ id, vel: 80, finger: 0, fingerSource: auto ? 'auto' : 'none', part, ...n }); });
     return id;
+  }
+  /** Changes the pedal: `f` gets the held stretches and returns the new ones. They count as the player's own from then on. */
+  pedal(label: string, f: (spans: { from: number; to: number }[]) => { from: number; to: number }[]): void {
+    this.run(label, () => setPedals(this.song, f(pedalSpans(this.song).map(({ from, to }) => ({ from, to }))).map(s => ({ from: Math.max(0, s.from), to: s.to })), 'user'));
   }
   /** Snap starts (and keep lengths) to a grid in ticks. */
   quantize(ids: Iterable<number>, grid: number): void {

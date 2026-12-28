@@ -227,3 +227,35 @@ test('MusicXML: hands from staves, fingers, ties, repeat with endings, tempo', (
 });
 
 export { checkScore };
+
+test('pedal: spans, suggestions, files and undo', () => {
+  // A waltz bass wants one pedal to a bar, changed on the first beat.
+  const s = fb.emptySong(); s.meters = [{ tick: 0, num: 3, den: 4 }];
+  fb.writeLine(s, 'R', 'e5:3 d5 c5 b4'); fb.writeLine(s, 'L', 'c3:1 e4+g4 e4+g4 g2 f4+b4 f4+b4 c3 e4+g4 e4+g4 g2 f4+b4 f4+b4', { gate: 0.6 });
+  fb.autoPedal(s);
+  assert.equal(s.pedalSource, 'auto');
+  const spans = fb.pedalSpans(s);
+  assert.equal(spans.length, 4);
+  spans.forEach((x, i) => { assert.ok(x.from - i * 1440 >= 0 && x.from - i * 1440 < 240, `press ${i} just after the bar line`); assert.equal(x.change, i > 0); });
+  // Suggestions stay out of saved files; the player's own marks go in, and so does "none at all".
+  assert.equal(fb.readMidi(fb.writeMidi(s)).pedals.length, 0);
+  const ed = new fb.Editor(s);
+  ed.pedal('Move', l => [{ from: 0, to: 960 }, ...l.slice(1)]);
+  assert.equal(s.pedalSource, 'user');
+  assert.deepEqual(fb.pedalSpans(fb.readMidi(fb.writeMidi(s))).map(x => [x.from, x.to]), fb.pedalSpans(s).map(x => [x.from, x.to]));
+  ed.undo(); assert.equal(s.pedalSource, 'auto'); assert.equal(fb.pedalSpans(s).length, 4);
+  ed.pedal('None', () => []);
+  const none = fb.readMidi(fb.writeMidi(s)); fb.autoPedal(none); assert.equal(none.pedals.length, 0);
+  // A walking scale is clearer without.
+  const c = fb.emptySong(); fb.writeLine(c, 'R', 'c4:1/2 d4 e4 f4 g4 f4 e4 d4 c4 d4 e4 f4 g4:2'); fb.writeLine(c, 'L', 'c3:1/2 d3 e3 f3 g3 f3 e3 d3 c3 d3 e3 f3 g3:2'); fb.autoPedal(c);
+  assert.equal(c.pedals.length, 0);
+});
+
+test('pedal: notes ring to the lift, keys do not', () => {
+  const s = fb.emptySong(); fb.writeLine(s, 'R', 'c4:1 e4 g4 c5'); s.pedals = [{ tick: 0, down: true, part: 0 }, { tick: 1920, down: false, part: 0 }];
+  const p = new fb.PracticeSession(s); const got: number[][] = [], feet: boolean[] = [];
+  p.on(e => { if (e.type === 'sound') got.push([Math.round(e.durMs), Math.round(e.ringMs)]); if (e.type === 'pedal') feet.push(e.down); });
+  p.play(0); for (let t = 0; t <= 2600; t += 16) p.advance(t);
+  assert.deepEqual(got, [[600, 2400], [600, 1800], [600, 1200], [600, 600]]);
+  assert.ok(p.pedalAt(1) && !p.pedalAt(2.5));
+});

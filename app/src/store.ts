@@ -9,6 +9,7 @@ export interface AppSettings {
   labels: 'off' | LabelStyle;
   keyLabels: boolean;
   fingers: 'off' | 'file' | 'auto';
+  pedal: 'off' | 'file' | 'auto';
   range: 'fit' | 'full';
   zoom: number;
   volume: number;
@@ -17,7 +18,7 @@ export interface AppSettings {
   micLevel: number;
   windowMs: number;
 }
-export const APP_DEFAULTS: AppSettings = { view: 'fall', theme: 'auto', labels: 'letters', keyLabels: true, fingers: 'auto', range: 'fit', zoom: 1, volume: 0.8, speakThroughPiano: false, chords: false, micLevel: 0.5, windowMs: 180 };
+export const APP_DEFAULTS: AppSettings = { view: 'fall', theme: 'auto', labels: 'letters', keyLabels: true, fingers: 'auto', pedal: 'auto', range: 'fit', zoom: 1, volume: 0.8, speakThroughPiano: false, chords: false, micLevel: 0.5, windowMs: 180 };
 
 const mem = new Map<string, string>();
 const ls = {

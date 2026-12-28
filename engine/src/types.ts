@@ -53,6 +53,8 @@ export interface Song {
   meters: MeterEvent[];
   keys: KeyEvent[];
   pedals: PedalEvent[];
+  /** Where the pedal marks came from. Unset means the file, when there are any. 'user' with no marks: they want none. */
+  pedalSource?: 'file' | 'user' | 'auto' | 'none';
   markers: MarkerEvent[];
   /** End of the last bar that holds music. */
   endTick: number;
