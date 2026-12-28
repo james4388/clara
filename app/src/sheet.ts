@@ -154,10 +154,17 @@ export class SheetView {
     this.shade(l);
   }
 
+  /** Where a moment stands on its line. */
+  private xAt(l: Line, t: number): number {
+    const xs = l.xs; let k = 0; while (k + 1 < xs.length && xs[k + 1].tick <= t) k++;
+    const p = xs[k], q = xs[k + 1] ?? p;
+    return p.x + (q.x - p.x) * (q.tick > p.tick ? Math.max(0, Math.min(1, (t - p.tick) / (q.tick - p.tick))) : 0);
+  }
+
   /** Pedal marks: Ped, a line while it is held, a peak where it changes, a hook where it lifts. Suggested ones stand in brackets with a dashed line. */
   private drawPedal(ctx: ReturnType<Renderer['getContext']>, l: Line, y: number): void {
     const from = this.score.bars[l.from].bar.start, to = this.score.bars[l.to - 1].bar.end, auto = this.song.pedalSource === 'auto';
-    const at = (t: number) => { const xs = l.xs; let k = 0; while (k + 1 < xs.length && xs[k + 1].tick <= t) k++; const p = xs[k], q = xs[k + 1] ?? p; return p.x - 5 + (q.x - p.x) * (q.tick > p.tick ? Math.max(0, Math.min(1, (t - p.tick) / (q.tick - p.tick))) : 0); };
+    const at = (t: number) => this.xAt(l, t) - 5;
     ctx.save(); ctx.setFillStyle(this.ink); ctx.setStrokeStyle(this.ink); ctx.setLineWidth(1.3);
     this.spans.forEach((s, i) => {
       if (s.to <= from || s.from >= to) return;
@@ -237,8 +244,16 @@ export class SheetView {
   private shade(l: Line): void {
     l.el.querySelectorAll('.loopshade').forEach(e => e.remove());
     const loop = this.session.settings.loop; if (!loop) return;
+    // Whole bars go from bar line to bar line, an end inside a bar stops right before its note.
     let x = 4, a = -1, z = -1;
-    for (let b = l.from; b < l.to; b++) { const w = l.widths[b - l.from], bar = this.score.bars[b].bar; if (bar.start >= loop.from - 1 && bar.end <= loop.to + 1) { if (a < 0) a = x; z = x + w; } x += w; }
+    for (let b = l.from; b < l.to; b++) {
+      const w = l.widths[b - l.from], bar = this.score.bars[b].bar;
+      if (loop.from < bar.end - 1 && loop.to > bar.start + 1) {
+        if (a < 0) a = loop.from > bar.start + 1 ? this.xAt(l, loop.from) - 9 : x;
+        z = loop.to < bar.end - 1 ? this.xAt(l, loop.to) - 9 : x + w;
+      }
+      x += w;
+    }
     if (a < 0) return;
     const d = document.createElement('div'); d.className = 'loopshade'; d.style.cssText = `left:${a * this.scale}px;width:${(z - a) * this.scale}px;height:${(TOP + GAP + 66) * this.scale}px`;
     l.el.prepend(d);

@@ -6,7 +6,7 @@ import { h, icon, segmented, toast } from './dom.ts';
 import { FONT, isBlack } from './fall.ts';
 import type { EditorGuide } from './extras.ts';
 import type { OpenSong } from './library.ts';
-import { putSong } from './store.ts';
+import { carryParts, putSong } from './store.ts';
 import { songTimes } from '../../engine/src/index.ts';
 
 type Tool = 'pan' | 'select' | 'add';
@@ -43,6 +43,7 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
   async function save() {
     const id = open.id.startsWith('my-') ? open.id : 'my-' + open.id;
     await putSong({ id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: songTimes(song).tempo.toSec(song.endTick), hasFingers: true });
+    carryParts(open.id, id);
     toast(id === open.id ? 'Saved.' : 'Saved as your own copy. The original is unchanged.');
     done({ id, song });
   }

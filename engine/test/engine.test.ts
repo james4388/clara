@@ -387,3 +387,105 @@ test('recording: a sliding pedal is thinned, a pedal left down ends, and one not
   const dry = fb.readMidi(fb.writeMidi(recorded(() => {}, { dry: true }))); fb.autoPedal(dry); assert.equal(dry.pedals.length, 0);
   const unknown = fb.readMidi(fb.writeMidi(recorded(() => {}))); fb.autoPedal(unknown); assert.equal(unknown.pedalSource, 'auto'); assert.ok(unknown.pedals.length >= 4);
 });
+
+test('loop ends: by bar, beat or note, and never past each other', () => {
+  const s = tune(), bars = fb.buildBars(s.meters, s.ppq, s.endTick), stops = (k: fb.LoopStep) => fb.loopStops(s, bars, k);
+  assert.deepEqual(stops('bar'), [0, 1920, 3840, 5760, 7680]);
+  assert.equal(stops('beat').length, 17);
+  assert.deepEqual(stops('note').slice(-4), [5760, 6480, 6720, 7680]);
+  assert.deepEqual(fb.nudgeLoop({ from: 0, to: 1920 }, 'to', 1, stops('beat')), { from: 0, to: 2400 });
+  // From inside a bar, a step by bar rests on the next bar line.
+  assert.deepEqual(fb.nudgeLoop({ from: 0, to: 2400 }, 'to', -1, stops('bar')), { from: 0, to: 1920 });
+  assert.equal(fb.nudgeLoop({ from: 0, to: 1920 }, 'to', -1, stops('bar')), null);
+  assert.equal(fb.nudgeLoop({ from: 0, to: 1920 }, 'from', -1, stops('note')), null);
+  assert.equal(fb.nudgeLoop({ from: 5760, to: 7680 }, 'to', 1, stops('bar')), null);
+  // Here: what sounds now is inside.
+  assert.deepEqual(fb.loopHere({ from: 0, to: 1920 }, 'to', 6600, stops('bar')), { from: 0, to: 7680 });
+  assert.deepEqual(fb.loopHere({ from: 0, to: 1920 }, 'to', 6500, stops('note')), { from: 0, to: 6720 });
+  assert.deepEqual(fb.loopHere({ from: 0, to: 7680 }, 'from', 6500, stops('note')), { from: 6480, to: 7680 });
+  assert.deepEqual(fb.loopHere({ from: 0, to: 7680 }, 'to', 1980, stops('bar'), 100), { from: 0, to: 1920 }, 'a late tap means the bar line just passed');
+  // Past the other end: the loop moves along.
+  assert.deepEqual(fb.loopHere({ from: 0, to: 1920 }, 'from', 4000, stops('bar')), { from: 3840, to: 5760 });
+  assert.deepEqual(fb.loopHere({ from: 3840, to: 5760 }, 'to', 1000, stops('bar')), { from: 0, to: 1920 });
+  assert.deepEqual(fb.loopHere({ from: 0, to: 1920 }, 'from', 7680, stops('bar')), { from: 5760, to: 7680 });
+  assert.deepEqual(fb.placeOf(bars, 2400), { bar: 2, beat: 2 });
+  assert.deepEqual(fb.placeOf(bars, 1920), { bar: 2, beat: 1 });
+  assert.deepEqual(fb.placeOf(bars, 1920, true), { bar: 1, beat: 0 });
+  assert.deepEqual(fb.placeOf(bars, 2160, true), { bar: 2, beat: 1.5 });
+});
+
+/** Runs for a while and writes down every event with its time. */
+function watchFor(s: fb.PracticeSession, ms: number, each: (t: number) => void = () => {}) {
+  const log: (fb.PracticeEvent & { t: number })[] = []; let t = 1000; s.on(e => log.push({ ...e, t })); s.play(t);
+  while (t < 1000 + ms) { t += 8; s.advance(t); each(t); }
+  return log;
+}
+
+test('loop inside a bar: only its notes, cut at its end, again and again', () => {
+  const s = tune(), loop = { from: 960, to: 2640 }; // beat 3 of bar 1 to beat 2.5 of bar 2, at 100 a minute
+  const p = new fb.PracticeSession(s, { mode: 'watch', loop });
+  const log = watchFor(p, 6400), on = log.filter(e => e.type === 'sound'), end = 1680 / 480 * 600;
+  assert.equal(log.filter(e => e.type === 'loop').length, 3);
+  assert.ok(on.every(e => e.note.start >= loop.from && e.note.start < loop.to));
+  const round = on.length / 4; assert.ok(Math.abs(round - Math.round(round)) < 0.6);
+  for (const e of on) { const from = (e.note.start - loop.from) / 480 * 600; assert.ok(from + e.ringMs <= end + 1 && from + e.durMs <= end + 1, 'nothing rings past the end'); }
+});
+
+test('wait between loops: quiet, then on, with the count-in after it', () => {
+  const s = tune(), loop = { from: 0, to: 1920 };
+  const p = new fb.PracticeSession(s, { mode: 'watch', loop, loopRest: 2 }), seen: number[] = [];
+  const log = watchFor(p, 8000, () => seen.push(p.restLeft));
+  const i = log.findIndex(e => e.type === 'rest'), done = log.find(e => e.type === 'rested')!, back = log.find(e => e.type === 'seek')!;
+  assert.ok(back.type === 'seek' && back.resting);
+  assert.ok(Math.abs(done.t - log[i].t - 2000) < 20, `waited ${done.t - log[i].t}`);
+  assert.ok(!log.some(e => e.type === 'sound' && e.t > log[i].t && e.t < done.t));
+  assert.ok(Math.max(...seen) <= 2);
+  const after = log.find(e => e.type === 'sound' && e.t >= done.t)!; assert.ok(after.t - done.t < 30);
+  const c = new fb.PracticeSession(s, { mode: 'flow', loop, loopRest: 1, countInBeats: 4, playOther: true });
+  const l2 = watchFor(c, 8000), d2 = l2.find(e => e.type === 'rested')!, clicks = l2.filter(e => e.type === 'click' && e.t >= d2.t), next = l2.find(e => e.type === 'sound' && e.t > d2.t);
+  assert.equal(clicks.length, 4); assert.ok(next === undefined || next.t - d2.t > 2300);
+  // Paused in the wait, it starts at once when played again.
+  const q = new fb.PracticeSession(s, { mode: 'watch', loop, loopRest: 5 }); watchFor(q, 2600); assert.ok(q.restLeft > 0); q.pause(); assert.equal(q.restLeft, 0);
+});
+
+test('wait between loops: the right first note ends it, a wrong one is not counted', () => {
+  for (const mode of ['wait', 'perform'] as const) {
+    const s = tune(), loop = { from: 0, to: 960 }, p = new fb.PracticeSession(s, { mode, hands: 'R', loop, loopRest: 5, playOther: false }), log: fb.PracticeEvent[] = []; p.on(e => log.push(e));
+    let t = 1000; p.play(t); const go = (ms: number) => { for (const to = t + ms; t < to;) p.advance((t += 8)); };
+    go(100); for (const n of s.notes.filter(n => n.hand === 'R' && n.start < 960)) { p.noteOn(n.pitch, 80, t); go(560); }
+    go(900); assert.ok(p.restLeft > 3, `${mode} waits`);
+    const first = s.notes.find(n => n.hand === 'R')!;
+    assert.equal(p.noteOn(first.pitch + 1, 80, t), null); assert.ok(p.restLeft > 3); assert.ok(!log.some(e => e.type === 'wrong'), `${mode}: trying a key in the pause is no mistake`);
+    assert.equal(p.noteOn(first.pitch, 80, t)?.id, first.id, `${mode} comes along`); assert.equal(p.restLeft, 0);
+    const n = log.filter(e => e.type === 'result').length; go(560); assert.equal(log.filter(e => e.type === 'result').length, n);
+  }
+});
+
+test('count-in for a loop that starts between beats stays on the beats', () => {
+  const s = tune(), p = new fb.PracticeSession(s, { mode: 'watch', loop: { from: 1920 + 240, to: 3840 }, countInBeats: 4 });
+  const log = watchFor(p, 4000), clicks = log.filter(e => e.type === 'click');
+  assert.deepEqual(clicks.map(e => e.accent), [false, false, false, true]);
+  const start = log.find(e => e.type === 'sound')!; assert.ok(start.type === 'sound' && Math.abs(start.at - clicks[3].at - (start.note.start - 1920) / 480 * 600) < 25);
+});
+
+test('moving an end while it plays sends no note twice', () => {
+  const s = tune(), p = new fb.PracticeSession(s, { mode: 'watch', loop: { from: 0, to: 3840 } });
+  let k = 0; const log = watchFor(p, 2300, () => { if (++k % 5 === 0) p.update({ loop: { from: 0, to: 3840 + (k % 10 ? 480 : 0) } }); }), on = log.filter(e => e.type === 'sound').map(e => e.note.id);
+  assert.equal(new Set(on).size, on.length);
+});
+
+test('loops inside bars come round cleanly in every way to practise', () => {
+  const s = tune(), bars = fb.buildBars(s.meters, s.ppq, s.endTick), stops = fb.loopStops(s, bars, 'note');
+  for (const mode of ['wait', 'flow', 'perform'] as const) for (const loopRest of [0, 1]) for (let i = 1; i < stops.length - 4; i += 3) {
+    const loop = { from: stops[i], to: stops[i + 3] }, p = new fb.PracticeSession(s, { mode, loop, loopRest, playOther: true }), owed = s.notes.filter(n => n.start >= loop.from && n.start < loop.to), what = `${mode} ${loopRest} ${loop.from}`;
+    let rounds = 0, hits = 0, round: number[] = [];
+    p.on(e => {
+      if (e.type === 'result') { assert.equal(e.result.verdict, 'good', what); assert.ok(owed.includes(e.result.note), what); hits++; round.push(e.result.note.id); }
+      else if (e.type === 'wrong') assert.fail(`${what}: wrong key`);
+      else if (e.type === 'loop') { assert.deepEqual([...round].sort(), owed.map(n => n.id).sort(), what); round = []; rounds++; }
+    });
+    let t = 1000; p.play(t); const struck = new Set<number>(); p.on(e => { if (e.type === 'loop') struck.clear(); });
+    while (rounds < 3 && t < 60000) { p.advance((t += 8)); if (p.restLeft) continue; for (const n of owed) if (rounds < 3 && !struck.has(n.id) && p.tempo.toSec(n.start) <= p.sec + 0.021) { struck.add(n.id); p.noteOn(n.pitch, 80, t); } }
+    assert.equal(rounds, 3, what); assert.equal(hits, owed.length * 3, what);
+  }
+});

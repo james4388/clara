@@ -38,6 +38,7 @@ const P: Record<string, string> = {
   save: '<path d="M12 4v11M7.5 11L12 15.5 16.5 11M5 20h14"/>', open: '<path d="M12 16V5M7.5 9L12 4.5 16.5 9M5 20h14"/>',
   star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z" fill="currentColor" stroke="none"/>',
   record: '<circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
+  bookmark: '<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4.200L6 20V5a1 1 0 0 1 1-1z"/>', timer: '<circle cx="12" cy="13.500" r="7"/><path d="M12 13.500V9.500M9.500 3h5M12 3v3.500"/>',
   steps: '<path d="M4 19h5v-5h5V9h5V4"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12.5l4.500 4.500L19 7.500"/>', more: '<circle cx="5" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="19" cy="12" r="1.600" fill="currentColor"/>',
 };
 export function icon(name: string, size = 22): SVGSVGElement {

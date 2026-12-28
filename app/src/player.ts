@@ -1,5 +1,5 @@
-import { LessonRunner, PracticeSession, ScoreKeeper, autoFinger, assignParts, autoPedal, chordName, keyAt, planSong, songKeys, speedCurve, suggest, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
-import type { HandChoice, Mode, Note, PartRole, PracticeEvent, Song, Suggestion } from '../../engine/src/index.ts';
+import { LessonRunner, PracticeSession, ScoreKeeper, autoFinger, assignParts, autoPedal, chordName, keyAt, loopHere, loopStops, nudgeLoop, planSong, songKeys, speedCurve, suggest, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
+import type { HandChoice, Loop, LoopStep, Mode, Note, PartRole, PracticeEvent, Song, Suggestion } from '../../engine/src/index.ts';
 import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, settings, sound, themeChanged, voice } from './app.ts';
 import { curveView } from './curve.ts';
 import { h, icon, onShape, segmented, shape, sheetPanel, toast, toggleRow } from './dom.ts';
@@ -8,8 +8,9 @@ import type { FallOptions } from './fall.ts';
 import { SheetView } from './sheet.ts';
 import { connectPanel, soundChoice } from './library.ts';
 import type { OpenSong } from './library.ts';
+import { loopBar, partRange, partsPanel, restChoice } from './loopbar.ts';
 import { DEVICE, native, saveFile } from './platform.ts';
-import { addPractice, loadProgress, putSong, saveProgress } from './store.ts';
+import { addPractice, carryParts, loadProgress, putSong, saveProgress } from './store.ts';
 
 const SPEEDS = [0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 
@@ -46,6 +47,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const backBtn = h('button.ib', { 'aria-label': 'Back to songs', 'data-back': true, onclick: () => goBack() }, icon('back'));
   const tools = [
     h('button.ib', { 'aria-label': 'Guided practice', title: 'Guided practice', onclick: () => lessonPanel() }, icon('steps')),
+    h('button.ib', { 'aria-label': 'Bookmarks', title: 'Bookmarks', onclick: () => marksPanel() }, icon('bookmark')),
     h('button.ib', { 'aria-label': 'Edit notes', title: 'Edit notes', onclick: edit }, icon('edit')),
     h('button.ib', { 'aria-label': 'Settings', onclick: () => settingsPanel() }, icon('gear'))];
   // On a phone lying down everything shares one row, so the view is one button and the rest sits behind "more".
@@ -53,7 +55,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const viewBtn = h('button.tog', { type: 'button', onclick: () => { settings.view = NEXT[settings.view]; keepSettings(); applyView(); } });
   const moreBtn = h('button.ib', { 'aria-label': 'More', onclick: () => {
     const row = (name: string, ic: string, f: () => void) => h('button.ghost.wide', { onclick: () => { close(); f(); } }, icon(ic, 19), name);
-    const close = sheetPanel(song.title, [row('Guided practice', 'steps', lessonPanel), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
+    const close = sheetPanel(song.title, [row('Guided practice', 'steps', lessonPanel), row('Bookmarks', 'bookmark', () => marksPanel()), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
   } }, icon('more'));
   const top = h('header.bar');
 
@@ -82,7 +84,17 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   arrange();
 
   const lessonBar = h('div.lessonbar', { hidden: true });
-  const el = h('main.player', top, stage, lessonBar, timeline, transport);
+  const loops = loopBar(settings.loopStep, {
+    nudge: (side, dir) => { const l = session.settings.loop, n = l && nudgeLoop(l, side, dir, stops()); if (n) setLoop(n, side); },
+    can: (side, dir) => { const l = session.settings.loop; return !!l && !!nudgeLoop(l, side, dir, stops()); },
+    // Whoever taps while it plays is a little late for an end.
+    here: side => { const l = session.settings.loop; if (l) setLoop(loopHere(l, side, session.tick, stops(), session.playing && settings.loopStep !== 'note' ? session.tempo.toTick(session.sec + 0.25 * session.pace) - session.tick : 0), side); },
+    look: side => { stop(); lookAt(side); },
+    step: s => { settings.loopStep = s; keepSettings(); showState(); },
+    rest: () => { sheetPanel('Between loops', [restChoice(session.settings.loopRest, v => set({ loopRest: v })), h('p.note', 'Clara waits this long before the loop starts again. In "Wait for me" and "Perform" you can start sooner, just by playing.'), h('p.note', session.settings.countInBeats ? `Then it counts ${session.settings.countInBeats} beats, as set in Settings.` : 'For a count-in before each round, turn it on in Settings.')]); },
+    marks: () => marksPanel(),
+  });
+  const el = h('main.player', top, stage, lessonBar, loops.el, timeline, transport);
 
   // ---- session wiring
   let startedAt = 0, playedMs = 0;
@@ -115,13 +127,15 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
         if (!lesson && session.settings.ramp && session.settings.mode !== 'watch' && !performing()) toast(e.clean ? `Clean. Now ${Math.round(e.speed * 100)}%` : 'Once more at this speed', 1500);
         break;
       case 'speed': showState(); break;
-      case 'seek': voice.cut(); pedalNow(); sheet.update(session.tick, false); break;
+      // Before a wait the last notes may end by themselves. Otherwise nothing sounds across the jump.
+      case 'seek': if (e.resting) voice.finish(); else { voice.cut(); pedalNow(); } sheet.update(session.tick, false); break;
+      case 'rested': voice.cut(); pedalNow(); break;
       case 'ended': voice.finish(); stopClock(); showState(); if (!lesson && session.settings.mode !== 'watch' && keeper.total) resultsPanel(); break;
     }
   }
   /** Starting in the middle of a held pedal: the piano has to hold it too. */
   function pedalNow() {
-    if (!session.playing || session.settings.mode !== 'watch') return;
+    if (!session.playing || session.settings.mode !== 'watch' || session.restLeft) return;
     if (!session.halfPedal && session.pedalAt()) voice.pedal(true, performance.now());
     for (const [foot, value] of session.feetAt()) if (value) voice.foot(foot, value, performance.now());
   }
@@ -139,7 +153,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     slipped = false; struck = p;
     const n = session.noteOn(p, v, at);
     // Trills and extra notes are part of performing, so there only a real slip turns red.
-    const judged = performing() ? slipped : session.playing && session.settings.mode !== 'watch' && !session.countingIn;
+    const judged = performing() ? slipped : session.playing && session.settings.mode !== 'watch' && !session.countingIn && !session.restLeft;
     fall.held.set(p, n ? (n.hand as 'R' | 'L') : judged && !chordAlready(p) ? (mic.state === 'on' && !midi.names.length && !touch ? 'free' : 'wrong') : 'free');
   };
   const chordAlready = (p: number) => { const h = fall.held.get(p); return h === 'R' || h === 'L'; };
@@ -188,7 +202,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     // A moment's grace, in case a second finger is on its way.
     if (!t.moved && (Math.abs(dy) <= 7 || (performance.now() - t.at < 90 && Math.abs(dy) < 40))) return;
     if (!t.moved && session.playing) stop();
-    t.moved = true; session.seek(session.tempo.toTick(Math.max(0, t.sec + dy / fall.pps)));
+    t.moved = true; away = false; session.seek(session.tempo.toTick(Math.max(0, t.sec + dy / fall.pps)));
   });
   const up = (e: PointerEvent) => {
     const t = touches.get(e.pointerId); if (!t) return; touches.delete(e.pointerId);
@@ -210,12 +224,14 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   function start() {
     if (session.settings.mode !== 'watch' && !midi.names.length && mic.state !== 'on' && !toldConnect) { toldConnect = true; toast('Play on the keys below, or connect your piano at the top.', 4500); }
     if (session.tick >= song.endTick - 1 && !session.settings.loop) newRun();
+    if (away && session.settings.loop) session.seek(session.settings.loop.from);
+    away = false;
     session.play(performance.now()); pedalNow(); startedAt = performance.now(); native('awake', { on: true }); showState();
   }
   let toldConnect = false, toldPerform = false;
   function stopClock() { if (startedAt) { const ms = performance.now() - startedAt; playedMs += ms; addPractice(ms); startedAt = 0; } native('awake', { on: false }); save(); }
   function stop() { session.pause(); voice.quiet(); fall.sounding.clear(); stopClock(); showState(); }
-  function seek(t: number) { voice.quiet(); fall.sounding.clear(); session.seek(t); if (!session.settings.loop && t === 0) newRun(); }
+  function seek(t: number) { away = false; voice.quiet(); fall.sounding.clear(); session.seek(t); if (!session.settings.loop && t === 0) newRun(); }
   function newRun() { keeper = new ScoreKeeper(session.bars, prog.bars); fall.clearMarks(); sheet.clearMarks(); live.textContent = ''; }
   function set(p: Parameters<PracticeSession['update']>[0]) { session.update(p); showState(); mapDirty = true; save(); }
   function setMode(m: Mode) {
@@ -226,15 +242,35 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   function stepSpeed(d: number) { const s = session.settings.speed; const next = d > 0 ? SPEEDS.find(x => x > s + 0.001) : [...SPEEDS].reverse().find(x => x < s - 0.001); if (next) speed(next); }
   function toggleLoop() {
     if (session.settings.loop) { session.update({ loop: null }); }
-    else { const i = Math.max(0, session.bars.findIndex(b => b.end > session.tick + 1)); session.update({ loop: { from: session.bars[i].start, to: session.bars[Math.min(session.bars.length - 1, i + 3)].end } }); toast('Drag the two handles on the song map to choose the bars.', 2600); }
+    else { const i = Math.max(0, session.bars.findIndex(b => b.end > session.tick + 1)); session.update({ loop: { from: session.bars[i].start, to: session.bars[Math.min(session.bars.length - 1, i + 3)].end } }); }
     newRun(); sheet.refreshLoop(); showState(); mapDirty = true;
+  }
+  /** Where the loop's ends can rest, for the step chosen. */
+  let known: { song: Song; step: LoopStep; at: number[] } | null = null;
+  const stops = () => (known?.song === song && known.step === settings.loopStep ? known : (known = { song, step: settings.loopStep, at: loopStops(song, session.bars, settings.loopStep) })).at;
+  /** Standing still at an end just moved, only to look at it: playing begins at the loop's start. */
+  let away = false;
+  function setLoop(l: Loop, side: 'from' | 'to' | null = null) {
+    session.update({ loop: l }); newRun(); sheet.refreshLoop();
+    if (side && !session.playing) lookAt(side);
+    showState(); mapDirty = true;
+  }
+  function lookAt(side: 'from' | 'to') {
+    const l = session.settings.loop; if (!l) return;
+    session.seek(side === 'from' ? l.from : Math.max(l.from, session.tempo.toTick(Math.max(0, session.tempo.toSec(l.to) - 1.4 / Math.max(0.5, settings.zoom)))));
+    away = side === 'to';
+  }
+  function marksPanel() {
+    const i = Math.max(0, session.bars.findIndex(b => b.end > session.tick + 1)), few = { from: session.bars[i].start, to: session.bars[Math.min(session.bars.length - 1, i + 3)].end };
+    const seekTo = (l: Loop, loop: boolean) => { if (lesson) endLesson(); voice.quiet(); fall.sounding.clear(); session.update({ loop: loop ? l : null }); seek(l.from); newRun(); sheet.refreshLoop(); showState(); mapDirty = true; };
+    partsPanel(prog.parts, song, session.bars, { now: () => session.settings.loop ?? few, looping: () => !!session.settings.loop, go: l => seekTo(l, false), loop: l => seekTo(l, true), changed: () => { save(); if (copied) carryParts(open.id, 'my-' + open.id); mapDirty = true; } });
   }
   function practise(s: Suggestion) {
     const mode: Mode = s.reason === 'timing' ? 'flow' : 'wait';
     session.update({ loop: { from: session.bars[s.fromBar].start, to: session.bars[s.toBar].end }, hands: s.hands, speed: s.speed, mode, ramp: true, rampTo: Math.max(1, session.settings.rampTo) });
     session.seek(session.bars[s.fromBar].start); newRun(); sheet.refreshLoop(); showState(); mapDirty = true; start();
   }
-  const save = () => { prog.lastTick = session.tick; prog.practised += playedMs; playedMs = 0; const { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, ramp, rampTo } = session.settings; prog.settings = { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, ramp, rampTo }; saveProgress(open.id, prog); };
+  const save = () => { prog.lastTick = session.tick; prog.practised += playedMs; playedMs = 0; const { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, loopRest, ramp, rampTo } = session.settings; prog.settings = { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, loopRest, ramp, rampTo }; saveProgress(open.id, prog); };
 
   /** When performing, the speed shown is the player's own. */
   function showSpeed() {
@@ -250,7 +286,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     showSpeed();
     handSeg.set(s.hands); modeSeg.set(s.mode);
     loopBtn.setAttribute('aria-pressed', String(!!s.loop)); metBtn.setAttribute('aria-pressed', String(s.metronome));
-    placeGrips();
+    placeGrips(); loops.show(lesson ? null : s.loop, session.bars, s.loopRest);
   }
   function applyView() { stage.dataset.view = settings.view; viewSeg.set(settings.view); viewBtn.replaceChildren(VIEW[settings.view]); viewBtn.setAttribute('aria-label', `View: ${VIEW[settings.view]}. Tap to change.`);
     const low = shape() === 'short'; sheet.scale = settings.view === 'both' ? (low ? Math.max(0.6, Math.min(0.92, (stage.clientHeight * 0.5) / (showPedal() && song.pedals.length ? 250 : 212))) : 0.92) : low ? 0.95 : shape() === 'narrow' ? 0.95 : 1.12; requestAnimationFrame(() => { fall.resize(); sheet.layout(true); sheet.update(session.tick, false); }); }
@@ -259,8 +295,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
 
   function load(s: Song) {
     const { settings: st } = session, tick = session.tick;
-    unwire(); song = s; open.song = s; keys = songKeys(s);
-    session = new PracticeSession(s, { ...st, loop: null }); unwire = wire();
+    unwire(); known = null; song = s; open.song = s; keys = songKeys(s);
+    session = new PracticeSession(s, { ...st, loop: st.loop && st.loop.to <= s.endTick ? st.loop : null }); unwire = wire();
     keeper = new ScoreKeeper(session.bars, prog.bars);
     fall.setSong(s, session); sheet.setSong(s, session); session.seek(tick); look(); showState();
   }
@@ -277,6 +313,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     session.bars.forEach(b => { const st = prog.bars[b.index]; const t = Math.max(trouble(st?.L) ?? -1, trouble(st?.R) ?? -1); if (t < 0) return; g.fillStyle = t < 0.12 ? pal.L : t < 0.35 ? pal.good : pal.wrong; g.globalAlpha = 0.8; g.fillRect(X(b.start) + 0.5, H - 4, Math.max(1, X(b.end) - X(b.start) - 1), 4); g.globalAlpha = 1; });
     for (const n of song.notes) if (n.hand) { g.fillStyle = n.hand === 'R' ? pal.R : pal.L; g.fillRect(X(n.start), 3 + (1 - (n.pitch - lo) / Math.max(1, hi - lo)) * (H - 13), Math.max(1.4, X(n.start + n.dur) - X(n.start) - 0.5), 2.2); }
     const l = session.settings.loop; if (l) { g.fillStyle = pal.ground; g.globalAlpha = 0.66; g.fillRect(0, 0, X(l.from), H); g.fillRect(X(l.to), 0, W, H); g.globalAlpha = 1; }
+    // Bookmarks are little flags.
+    for (const p of prog.parts) { const r = partRange(p, song); if (!r) continue; const x = Math.max(1, X(r.from)); g.fillStyle = pal.good; g.fillRect(x - 1, 0, 1.5, H); g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 11, 5); g.lineTo(x, 10); g.fill(); }
     mapDirty = false;
   }
   const mapX = (t: number) => (session.tempo.toSec(t) / (session.endSecond || 1)) * map.clientWidth;
@@ -291,14 +329,14 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     g.addEventListener('pointermove', e => {
       if (!g.classList.contains('drag')) return;
       const l = session.settings.loop!, t = tickAtX(e.clientX);
-      // Handles rest on bar lines.
-      const near = session.bars.flatMap(b => [b.start, b.end]).reduce((m, x) => (Math.abs(x - t) < Math.abs(m - t) ? x : m), 0);
-      const n = { ...l, [side]: near }; if (n.to - n.from < 10 || (n.from === l.from && n.to === l.to)) return;
-      session.update({ loop: n }); placeGrips(); mapDirty = true; sheet.refreshLoop();
+      // Handles rest where the buttons would put them.
+      const near = stops().reduce((m, x) => (Math.abs(x - t) < Math.abs(m - t) ? x : m), 0);
+      const n = { ...l, [side]: near }; if (n.to - n.from < 2 || (n.from === l.from && n.to === l.to)) return;
+      session.update({ loop: n }); placeGrips(); loops.show(n, session.bars, session.settings.loopRest); mapDirty = true; sheet.refreshLoop();
     });
     const done = () => { if (g.classList.contains('drag')) { g.classList.remove('drag'); newRun(); } };
     g.addEventListener('pointerup', done); g.addEventListener('pointercancel', done);
-    g.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return; const l = session.settings.loop!, edges = session.bars.map(b => (side === 'from' ? b.start : b.end)), i = edges.findIndex(x => Math.abs(x - l[side]) < 2) + d; if (edges[i] === undefined) return; const n = { ...l, [side]: edges[i] }; if (n.to > n.from) { session.update({ loop: n }); placeGrips(); mapDirty = true; } });
+    g.addEventListener('keydown', e => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0, l = session.settings.loop, n = d && l && nudgeLoop(l, side, d, stops()); if (n) setLoop(n, side); });
   }
 
   // ---- panels
@@ -309,7 +347,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     const fingers = segmented('Finger', [['0', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']], n.fingerSource === 'auto' ? '0' : String(n.finger), v => { n.finger = Number(v); n.fingerSource = n.finger ? 'user' : 'auto'; redo(); });
     sheetPanel('This note', [h('p', 'Hand'), hand, h('p', 'Finger'), fingers, h('button.ghost.wide', { onclick: () => { document.querySelector('.scrim')?.remove(); goEdit({ id: open.id, song }, n.start); } }, icon('edit', 19), 'Open the full editor')], () => { fall.selected = null; });
   }
-  function persist() { void putSong({ id: open.id.startsWith('my-') ? open.id : 'my-' + open.id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: session.endSecond, hasFingers: true }); }
+  let copied = false;
+  function persist() { if (!open.id.startsWith('my-')) { copied = true; save(); carryParts(open.id, 'my-' + open.id); } void putSong({ id: open.id.startsWith('my-') ? open.id : 'my-' + open.id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: session.endSecond, hasFingers: true }); }
 
   function resultsPanel() {
     const s = session.settings, own = performing() ? speedCurve(session.trace, session.bars.map(b => ({ from: session.tempo.toSec(b.start), to: session.tempo.toSec(b.end) }))) : [];
@@ -377,6 +416,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
       choice('Look', [['auto', 'Automatic'], ['ivory', 'Ivory'], ['ebony', 'Ebony']], settings.theme, v => { settings.theme = v; keepSettings(); themeChanged(); }),
       h('h3', 'Practice'),
       choice('Count-in', [['0', 'None'], ['4', '4 beats'], ['8', '8 beats']], String(s.countInBeats) as '0' | '4' | '8', v => set({ countInBeats: Number(v) })),
+      restChoice(s.loopRest, v => set({ loopRest: v })),
       toggleRow('Speed up after each clean loop', s.ramp, v => set({ ramp: v, rampTo: 1 }), '5% at a time, up to full speed'),
       slide('How exact "In time" must be', 90, 300, 10, settings.windowMs, v => { settings.windowMs = v; keepSettings(); session.update({ windowMs: v }); }, v => `${v} ms`),
       slide('Transpose', -6, 6, 1, shift, v => { const d = v - shift; shift = v; if (d) load(transpose(song, d)); }, v => (v > 0 ? '+' : '') + v),
@@ -393,12 +433,13 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   }
 
   // ---- frame loop
-  let raf = 0, alive = true, lastChord = 0, lastSpeed = 0;
+  let raf = 0, alive = true, resting = false, lastChord = 0, lastSpeed = 0;
   const frame = () => {
     if (!alive) return;
     raf = requestAnimationFrame(frame);
     const now = performance.now();
     session.advance(now);
+    const left = session.restLeft; if (left || resting) { resting = left > 0; live.className = 'live'; live.textContent = left ? `Again in ${Math.ceil(left)}` : ''; }
     if (performing() && now - lastSpeed > 300) { lastSpeed = now; showSpeed(); }
     if (mic.state === 'on') hearing.expect(session.playing && session.settings.mode !== 'watch' ? session.expectedSoon(session.settings.mode === 'wait' || performing() ? 0 : 0.1 + settings.windowMs / 1000).map(n => n.pitch) : []);
     if (settings.view !== 'sheet') {
@@ -410,7 +451,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     pos.style.transform = `translateX(${mapX(session.tick)}px)`;
     if (mapDirty) drawMap();
   };
-  const onKey = (e: KeyboardEvent) => { if ((e.target as Element).closest('input,select,.panel')) return; if (e.key === ' ') { e.preventDefault(); toggle(); } else if (e.key === 'ArrowLeft') seek(session.bars[Math.max(0, session.bars.findIndex(b => b.end > session.tick) - 1)]?.start ?? 0); };
+  const onKey = (e: KeyboardEvent) => { if ((e.target as Element).closest('input,select,.panel,.grip')) return; if (e.key === ' ') { e.preventDefault(); toggle(); } else if (e.key === 'ArrowLeft') seek(session.bars[Math.max(0, session.bars.findIndex(b => b.end > session.tick) - 1)]?.start ?? 0); };
   addEventListener('keydown', onKey);
   const ro = new ResizeObserver(() => { fall.resize(); sheet.layout(); mapDirty = true; placeGrips(); });
   const offs = [onDevices(showDev), onTheme(look), onShape(() => { arrange(); applyView(); })];

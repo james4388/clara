@@ -1,7 +1,9 @@
 /** Songs, progress and settings kept on the device. */
-import type { BarStats, RunSummary, PracticeSettings, LabelStyle } from '../../engine/src/index.ts';
+import type { BarStats, LoopStep, RunSummary, PracticeSettings, LabelStyle } from '../../engine/src/index.ts';
 
-export interface Progress { bars: Record<number, BarStats>; runs: RunSummary[]; lastTick: number; practised: number; lessonStep: number; settings?: Partial<PracticeSettings> }
+/** A bookmark: a favorite part of a song, in quarter notes from its start. */
+export interface Part { id: string; name: string; from: number; to: number }
+export interface Progress { bars: Record<number, BarStats>; runs: RunSummary[]; lastTick: number; practised: number; lessonStep: number; parts: Part[]; settings?: Partial<PracticeSettings> }
 export interface StoredSong { id: string; title: string; composer: string; data: Uint8Array; added: number; seconds: number; hasFingers: boolean }
 export interface AppSettings {
   view: 'fall' | 'both' | 'sheet';
@@ -19,8 +21,10 @@ export interface AppSettings {
   chords: boolean;
   micLevel: number;
   windowMs: number;
+  /** What the ends of a loop move by. */
+  loopStep: LoopStep;
 }
-export const APP_DEFAULTS: AppSettings = { view: 'fall', theme: 'auto', labels: 'letters', keyLabels: true, fingers: 'auto', pedal: 'auto', range: 'fit', zoom: 1, volume: 0.8, speakThroughPiano: false, pianoAsked: false, chords: false, micLevel: 0.5, windowMs: 180 };
+export const APP_DEFAULTS: AppSettings = { view: 'fall', theme: 'auto', labels: 'letters', keyLabels: true, fingers: 'auto', pedal: 'auto', range: 'fit', zoom: 1, volume: 0.8, speakThroughPiano: false, pianoAsked: false, chords: false, micLevel: 0.5, windowMs: 180, loopStep: 'bar' };
 
 const mem = new Map<string, string>();
 const ls = {
@@ -31,8 +35,14 @@ const read = <T>(k: string, d: T): T => { try { const v = ls.get(k); return v ? 
 
 export const loadSettings = (): AppSettings => read('fb.settings', APP_DEFAULTS);
 export const saveSettings = (s: AppSettings) => ls.set('fb.settings', JSON.stringify(s));
-export const loadProgress = (id: string): Progress => read<Progress>('fb.p.' + id, { bars: {}, runs: [], lastTick: 0, practised: 0, lessonStep: 0 });
+export const loadProgress = (id: string): Progress => read<Progress>('fb.p.' + id, { bars: {}, runs: [], lastTick: 0, practised: 0, lessonStep: 0, parts: [] });
 export const saveProgress = (id: string, p: Progress) => ls.set('fb.p.' + id, JSON.stringify({ ...p, runs: p.runs.slice(-60) }));
+/** An edited song that becomes a copy takes the bookmarks along. */
+export function carryParts(from: string, to: string): void {
+  if (from === to) return;
+  const parts = loadProgress(from).parts, p = loadProgress(to), mine = new Set(parts.map(x => x.id));
+  if (parts.length) saveProgress(to, { ...p, parts: [...parts, ...p.parts.filter(x => !mine.has(x.id))].sort((a, b) => a.from - b.from) });
+}
 
 /** Minutes practised per local day, for the last few weeks. */
 export function addPractice(ms: number, day = dayKey(new Date())): void { const d = read<Record<string, number>>('fb.days', {}); d[day] = (d[day] ?? 0) + ms; ls.set('fb.days', JSON.stringify(d)); }

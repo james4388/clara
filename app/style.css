@@ -96,6 +96,20 @@ h1, h2, h3, p { margin: 0; }
 .lessonbar { display: flex; align-items: center; gap: 12px; margin: 0 14px 8px; padding: 4px 6px 4px 16px; background: var(--panel); border-radius: 26px; flex: none; }
 .lessonbar .n { color: var(--soft); font-variant-numeric: tabular-nums; } .lessonbar .goal { color: var(--soft); margin-left: auto; white-space: nowrap; }
 
+/* The loop's own row: both ends, what they move by, the wait, and a bookmark */
+.loopbar { order: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; margin: 0 14px 8px; padding: 5px 8px; background: var(--panel); border-radius: 26px; flex: none; }
+.loopbar[hidden] { display: none; }
+.edge { display: flex; align-items: center; } .edge .ib { width: 42px; height: 44px; } .loopbar [disabled] { opacity: .3; }
+.place { min-width: 92px; min-height: 44px; display: grid; align-content: center; justify-items: center; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.place small { color: var(--soft); font-size: 12px; } .place strong { font-size: 16px; white-space: nowrap; } .place i { font-style: normal; font-weight: 600; font-size: 14px; color: var(--soft); margin-left: 5px; }
+.here { min-height: 38px; padding: 0 13px; border-radius: 19px; background: var(--raise); font-weight: 600; font-size: 14px; white-space: nowrap; } .here:active { background: var(--line); }
+.by small { color: var(--soft); margin-right: 4px; } .loopbar .seg { background: var(--raise); } .loopbar .seg button { min-height: 36px; padding: 0 12px; }
+.loopbar .tog { background: var(--raise); min-height: 38px; white-space: nowrap; } .loopbar .rest.on { color: var(--ink); } .loopbar .rest.on svg { color: var(--gold); }
+.row.restpick output { min-width: 52px; text-align: center; font-weight: 700; } .restpick .seg { flex: 1 1 100%; } .restpick .seg button { flex: 1; padding: 0 6px; }
+.fresh { display: grid; gap: 8px; padding-bottom: 14px; border-bottom: 1px solid var(--line); } .fresh p { color: var(--soft); } .namerow { display: flex; gap: 8px; } .namerow .namefield { flex: 1; min-width: 0; } .kept { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.parts { display: grid; gap: 4px; } .part { display: flex; align-items: center; gap: 4px; min-height: 58px; } .part .go { flex: 1; min-width: 0; min-height: 54px; text-align: left; display: flex; align-items: center; gap: 12px; } .part .go svg { color: var(--felt); flex: none; }
+.part b { display: block; overflow-wrap: anywhere; } .part small { display: block; color: var(--soft); font-size: 14px; } .part .tog { flex: none; }
+
 /* Panels */
 .scrim { position: fixed; inset: 0; background: #0007; display: grid; place-items: center; z-index: 10; padding: 16px; animation: fade .15s; }
 .panel { background: var(--bg); width: min(560px, 100%); max-height: min(86dvh, 860px); border-radius: 20px; display: flex; flex-direction: column; box-shadow: 0 20px 60px #0008; }
@@ -169,6 +183,11 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 :root[data-shape=short] .lib { grid-template-columns: 1fr auto auto; } :root[data-shape=short] .week { grid-column: auto; grid-row: auto; height: 46px; } :root[data-shape=short] .lib h1 { font-size: 30px; }
 :root[data-shape=short] .toast { top: calc(80px + env(safe-area-inset-top)); } :root[data-shape=short] .panel { max-height: 94dvh; } :root[data-shape=short] .scrim { padding: 8px; }
 @media (max-width: 780px) { :root[data-shape=short] .restart { display: none; } }
+
+:root[data-shape=narrow] .loopbar { margin: 0 10px 6px; padding: 5px 6px; gap: 5px 2px; border-radius: 20px; } :root[data-shape=narrow] .edge { flex: 1 1 100%; justify-content: space-between; } :root[data-shape=narrow] .place { flex: 1; } :root[data-shape=narrow] .place { display: flex; align-items: center; justify-content: center; gap: 8px; } :root[data-shape=narrow] .place small { font-size: 14px; min-width: 34px; text-align: right; } :root[data-shape=narrow] .place strong { min-width: 104px; text-align: left; } :root[data-shape=narrow] .loopbar > .grp { order: 1; }
+:root:not([data-shape=wide]) .by small { display: none; } :root:not([data-shape=wide]) .loopbar .seg button { padding: 0 9px; } :root:not([data-shape=wide]) .loopbar .tog { padding: 0 11px; }
+:root[data-shape=short] .loopbar { flex-wrap: nowrap; margin: 0 8px 3px; padding: 0 4px; gap: 4px; overflow-x: auto; scrollbar-width: none; } :root[data-shape=short] .loopbar > * { flex: none; }
+:root[data-shape=short] .edge .ib { width: 36px; height: 40px; } :root[data-shape=short] .place { min-width: 74px; min-height: 40px; } :root[data-shape=short] .here { min-height: 34px; padding: 0 10px; } :root[data-shape=short] .loopbar .tog { min-height: 34px; } :root[data-shape=short] .loopbar .seg button { min-height: 32px; }
 
 /* The editor's tools slide sideways on a phone, so the notes keep the screen */
 :root:not([data-shape=wide]) .edacts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-height: 0; padding: 7px 12px; gap: 14px; mask-image: linear-gradient(90deg, #000 calc(100% - 34px), #0003); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 34px), #0003); }

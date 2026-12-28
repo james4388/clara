@@ -39,6 +39,10 @@ session.play(performance.now());
 | `watch` | The app plays, nothing is judged |
 | `wait` | The music stops at each note or chord until the player has it |
 | `flow` | The music keeps going, and notes are good, early, late or missed |
+| `perform` | The music follows the player's own speed, and only the notes count |
+
+A loop may start and end anywhere, also inside a bar. `loopStops`, `nudgeLoop` and `loopHere` give a screen its buttons: they move
+an end by bar, beat or note, or to where the song is now. `loopRest` is the wait between two rounds, in seconds.
 
 All times you pass in are milliseconds from one clock of your choice, so tests can run a whole piece in no time.
 
