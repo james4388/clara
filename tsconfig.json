@@ -3,7 +3,8 @@
     "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
     "lib": ["ES2023", "DOM", "DOM.Iterable"], "strict": true, "noEmit": true,
     "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "skipLibCheck": true,
-    "noUnusedLocals": true, "types": ["node"]
+    "noUnusedLocals": true, "types": ["node"],
+    "paths": { "#scan": ["./scan/ui/index.ts", "./app/src/noscan.ts"] }
   },
-  "include": ["engine/src", "engine/test", "engine/examples", "app/src"]
+  "include": ["engine/src", "engine/test", "engine/examples", "app/src", "scan/src", "scan/ui", "scan/test"]
 }

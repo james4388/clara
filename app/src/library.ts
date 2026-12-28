@@ -2,6 +2,7 @@ import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songTimes, writeMidi
 import type { Song } from '../../engine/src/index.ts';
 import { DATA, hearing, input, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
 import { h, icon, sheetPanel, toast } from './dom.ts';
+import type { ScanPart } from './extras.ts';
 import { DEVICE, can, fromB64 } from './platform.ts';
 import { BUILT_INS } from './songs.ts';
 import { dayKey, dropSong, listSongs, loadProgress, practiceDays, putSong } from './store.ts';
@@ -41,7 +42,7 @@ export function loadStored(s: StoredSong): Song {
 
 const LEVEL = ['', 'First steps', 'Easy', 'Middling', 'Hard'];
 
-export function libraryView(go: Go): { el: HTMLElement; leave(): void } {
+export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(v: { el: HTMLElement; leave(): void }): void; back(): void; check: Go }): { el: HTMLElement; leave(): void } {
   const list = h('div.songs'), mine = h('div.songs');
   const mineHead = h('h2', 'Your songs');
   const pick = h('input', { type: 'file', multiple: true, accept: '.mid,.midi,.kar,.rmi,.mxl,.musicxml,.xml,audio/midi,audio/x-midi,application/octet-stream', class: 'hide', 'aria-label': 'Choose song files' });
@@ -69,7 +70,7 @@ export function libraryView(go: Go): { el: HTMLElement; leave(): void } {
     const all = await listSongs();
     mineHead.hidden = !all.length;
     mine.replaceChildren(...all.map(s => card(s.id, s.title, s.composer || time(s.seconds), s.hasFingers ? 'has fingerings' : time(s.seconds), () => go({ id: s.id, song: loadStored(s) }), () => {
-      const close = sheetPanel(s.title, [h('button.wide.danger', { onclick: async () => { await dropSong(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)]);
+      const close = sheetPanel(s.title, [h('button.wide.danger', { onclick: async () => { await dropSong(s.id); scan?.forget(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)]);
     })));
   }
   list.append(...BUILT_INS.map(b => card(b.id, b.title, b.composer, LEVEL[b.level], () => go({ id: b.id, song: loadBuiltIn(b.id) }))));
@@ -105,7 +106,7 @@ export function libraryView(go: Go): { el: HTMLElement; leave(): void } {
 
   const el = h('main.library',
     h('header.lib', h('div', h('h1', 'Clara'), h('p', streak > 1 ? `${streak} days in a row` : total >= 1 ? `${Math.round(total)} minutes in two weeks` : 'Pick a song, or bring your own MIDI file')), week, status),
-    h('div.libacts', h('button.primary', { type: 'button', onclick: () => pick.click() }, icon('open', 20), 'Open MIDI or MusicXML'), recBtn, pick),
+    h('div.libacts', h('button.primary', { type: 'button', onclick: () => pick.click() }, icon('open', 20), 'Open MIDI or MusicXML'), scan && open ? scan.button(open.view, open.back, open.check) : null, recBtn, pick),
     mineHead, mine, h('h2', 'Songs to start with'), list);
   return { el, leave: () => { offDev(); input.to = null; } };
 }

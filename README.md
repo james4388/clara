@@ -1,7 +1,7 @@
 # Clara
 
 A piano practice app for iPad and Android. Notes fall onto a keyboard or show as sheet music, the music can wait for you, and the app
-hears your piano over Bluetooth, by cable or through the microphone.
+hears your piano over Bluetooth, by cable or through the microphone. A photo of printed music becomes a song to practise.
 
 - **Try it now:** `npm install && npm run build && npm run serve`, then open the address it prints.
 - **Put it on an iPad, phone or tablet:** [docs/install.md](docs/install.md)
@@ -15,6 +15,7 @@ hears your piano over Bluetooth, by cable or through the microphone.
 | `app/` | The screens: song list, player, editor, settings | `engine/`, VexFlow for drawing notes on staves |
 | `ios/Shell/` | A small Swift shell: Bluetooth and cable MIDI, microphone, piano sound, share sheet | the built page |
 | `android/` | The same shell for Android, in Java: Bluetooth and cable MIDI, microphone, opening and saving files | the built page |
+| `scan/` | Scanning sheet music. A part of its own, with [its own licence](scan/README.md), that can be deleted | hooks in `app/`, its result is MusicXML |
 | `tools/` | Build, a local server, and the scripts that measured the engine | |
 
 The app is one web page, `dist/clara.html`. Safari can run it as it is, with the microphone. The shell exists because
@@ -25,7 +26,7 @@ Safari has no access to MIDI pianos. A second one does the same on Android. Both
 
 ```
 npm run check                      # types
-npm test                           # engine tests
+npm test                           # engine and scanning tests
 npm run build                      # dist/clara.html, also copied into ios/Shell/Resources
 node tools/build.mjs --playground  # also dist/Clara.swiftpm.zip, for Swift Playground on an iPad
 tools/build-android.sh             # dist/Clara.apk; needs no Android SDK, see the top of the file
@@ -38,9 +39,11 @@ Needs Node 22.18 or later. Build before opening the Xcode project after changing
 
 Tested: the engine on real MIDI files and concert recordings; the screens at iPad and phone size in Chromium, and at iPad size in
 WebKit (the engine inside Safari); the messages between page and shell with stand-ins for both shells; and the Android shell's
-start, permissions, microphone, files and back gesture in Robolectric, a pretend Android.
+start, permissions, microphone, camera, files and back gesture in Robolectric, a pretend Android. Scanning: all of it on 40 phone
+photos and 20 clean pages with known notes, the download and the Android reader's Java code on a computer, and the iPad's way of
+reading in WebKit, from the same private address the iPad shell uses.
 
 Not tested yet: the Swift shell has never been compiled, `android/` has not been opened in Android Studio, and nothing has run on a
-real iPad or phone with a real piano.
+real iPad or phone with a real piano. How long a page takes to scan on a phone or an iPad is not known yet.
 
 Credits and licences: [THIRD_PARTY.md](THIRD_PARTY.md).

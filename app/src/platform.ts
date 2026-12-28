@@ -20,8 +20,8 @@ const swift = host.webkit?.messageHandlers?.clara, android = host.claraShell;
 const handler: Handler | undefined = swift ?? (android && { postMessage: m => android.post(JSON.stringify(m)) });
 export const isNative = !!handler;
 /** What the shell does itself. The page does the rest with web standards. */
-const abilities = new Set(swift ? ['midi', 'mic', 'save', 'sound'] : android ? android.abilities().split(' ') : []);
-export const can = (what: 'midi' | 'mic' | 'save' | 'sound') => abilities.has(what);
+const abilities = new Set(swift ? ['midi', 'mic', 'save', 'sound', 'scanfiles'] : android ? android.abilities().split(' ') : []);
+export const can = (what: 'midi' | 'mic' | 'save' | 'sound' | 'scan' | 'scanfiles') => abilities.has(what);
 /** What to call the thing in the player's hands. */
 export const DEVICE = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'iPad'
   : /iPhone|Android/.test(navigator.userAgent) ? (Math.min(screen.width, screen.height) < 600 ? 'phone' : 'tablet') : 'computer';

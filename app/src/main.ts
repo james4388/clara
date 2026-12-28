@@ -1,3 +1,4 @@
+import { scan } from '#scan';
 import { applyTheme, settings, sound } from './app.ts';
 import { toast } from './dom.ts';
 import { editorView } from './editor.ts';
@@ -10,9 +11,9 @@ const root = document.getElementById('app')!;
 let view: { el: HTMLElement; leave(): void } | null = null;
 function show(v: { el: HTMLElement; leave(): void }) { root.replaceChildren(v.el); view = v; }
 function leave() { view?.leave(); view = null; document.querySelectorAll('.scrim').forEach(e => e.remove()); }
-function library() { leave(); show(libraryView(player)); }
-function player(s: OpenSong) { leave(); show(playerView(s, library, editor)); }
-function editor(s: OpenSong, tick: number) { leave(); show(editorView(s, tick, player)); }
+function library() { leave(); show(libraryView(player, scan, { view: v => { leave(); show(v); }, back: library, check: s => { void editor(s, 0); } })); }
+function player(s: OpenSong) { leave(); show(playerView(s, library, editor, scan?.credits())); }
+async function editor(s: OpenSong, tick: number) { const guide = await scan?.guide(s.id).catch(() => null); leave(); show(editorView(s, tick, player, guide ?? null)); }
 
 applyTheme();
 library();

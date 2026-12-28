@@ -19,6 +19,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Base64;
@@ -56,7 +57,7 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     // A secure address that never leaves the phone: every request to it is answered from the app's own files.
     private static final String HOST = "appassets.androidplatform.net", HOME = "https://" + HOST + "/index.html";
-    private static final int ASK_MIC = 1, ASK_BLUETOOTH = 2, PICK = 3, SAVE = 4, TURN_ON = 5;
+    private static final int ASK_MIC = 1, ASK_BLUETOOTH = 2, PICK = 3, SAVE = 4, TURN_ON = 5, PHOTO = 6;
     private static final int BIGGEST_FILE = 30 << 20;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -65,9 +66,12 @@ public final class MainActivity extends Activity {
     private MidiPort midi;
     private MicBox mic;
     private PianoPicker picker;
+    /** Scanning, in builds that have it. */
+    private Extra scan;
     private boolean ready, micPaused;
     private ValueCallback<Uri[]> picking;
     private byte[] saving;
+    private Uri photo;
     private final List<JSONObject> waiting = new ArrayList<JSONObject>();
 
     @Override protected void onCreate(Bundle state) {
@@ -92,6 +96,7 @@ public final class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
+        s.setBlockNetworkLoads(true); // the page lives on what the app gives it
         s.setTextZoom(100);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setVerticalScrollBarEnabled(false);
@@ -115,6 +120,9 @@ public final class MainActivity extends Activity {
             @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { if (mic.running()) micState("on", ""); }
         }, main);
 
+        try { scan = (Extra) Class.forName("com.james4388.clara.scan.ScanBox").getDeclaredConstructor().newInstance(); } catch (ReflectiveOperationException e) { /* built without it */ }
+        if (scan != null) scan.start(getApplicationContext(), new Extra.Out() { @Override public void send(JSONObject m) { MainActivity.this.send(m); } });
+
         web.loadUrl(HOME);
         if (state == null) open(getIntent());
     }
@@ -122,7 +130,7 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); open(intent); }
     @Override protected void onStart() { super.onStart(); web.onResume(); if (micPaused) { micPaused = false; mic.start(); } midi.reconnect(); }
     @Override protected void onStop() { if (mic.running()) { micPaused = true; mic.stop(); } web.onPause(); super.onStop(); }
-    @Override protected void onDestroy() { if (picker != null) picker.close(); mic.stop(); midi.close(); frame.removeAllViews(); web.destroy(); web = null; super.onDestroy(); }
+    @Override protected void onDestroy() { if (picker != null) picker.close(); mic.stop(); midi.close(); if (scan != null) scan.close(); frame.removeAllViews(); web.destroy(); web = null; super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) fill(); }
     @SuppressWarnings("deprecation") @Override public void onBackPressed() { if (ready) send(message("back")); else super.onBackPressed(); }
 
@@ -146,7 +154,7 @@ public final class MainActivity extends Activity {
 
     private final class Bridge {
         /** What this shell does itself. The page makes the sound on Android. */
-        @JavascriptInterface public String abilities() { return "midi mic save"; }
+        @JavascriptInterface public String abilities() { return "midi mic save" + (scan == null ? "" : " " + scan.abilities()); }
         @JavascriptInterface public void post(final String json) {
             main.post(new Runnable() { @Override public void run() { if (web != null) try { take(new JSONObject(json)); } catch (JSONException e) { /* not one of ours */ } } });
         }
@@ -181,7 +189,7 @@ public final class MainActivity extends Activity {
                 break;
             case "look": look(m.optBoolean("dark")); break;
             case "leave": moveTaskToBack(true); break;
-            default: // a newer page may ask for things this shell does not know
+            default: if (scan != null) scan.take(m); // a newer page may ask for things this shell does not know
         }
     }
 
@@ -259,7 +267,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code == PICK && picking != null) {
+        if (code == PHOTO && picking != null) {
+            picking.onReceiveValue(result == RESULT_OK && PhotoSpot.file(this).length() > 0 ? new Uri[] { photo } : null);
+            picking = null;
+        } else if (code == PICK && picking != null) {
             Uri[] got = null;
             if (result == RESULT_OK && data != null) {
                 ClipData many = data.getClipData();
@@ -286,7 +297,12 @@ public final class MainActivity extends Activity {
             if (HOST.equals(r.getUrl().getHost()) && "/index.html".equals(path)) try { return new WebResourceResponse("text/html", "utf-8", getAssets().open("clara.html")); } catch (IOException e) { /* answered below */ }
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not here", Collections.<String, String>emptyMap(), new ByteArrayInputStream(new byte[0]));
         }
-        @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !HOME.equals(r.getUrl().toString()); }
+        @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+            if (HOME.equals(r.getUrl().toString())) return false;
+            // A link in the credits opens in the browser.
+            if (r.hasGesture() && "https".equals(r.getUrl().getScheme())) try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (ActivityNotFoundException e) { /* no browser */ }
+            return true;
+        }
         /** Android may take the page's memory back while the app is away. Starting over beats a blank screen. */
         @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { ready = false; recreate(); return true; }
     }
@@ -294,8 +310,16 @@ public final class MainActivity extends Activity {
         @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> answer, FileChooserParams p) {
             if (picking != null) picking.onReceiveValue(null);
             picking = answer;
+            boolean picture = p.getAcceptTypes().length > 0 && p.getAcceptTypes()[0].startsWith("image/");
+            if (picture && p.isCaptureEnabled()) {
+                PhotoSpot.file(MainActivity.this).delete();
+                photo = PhotoSpot.uri(MainActivity.this);
+                Intent take = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                take.setClipData(ClipData.newRawUri("", photo));
+                try { startActivityForResult(take, PHOTO); return true; } catch (ActivityNotFoundException e) { /* no camera app: choose a picture instead */ }
+            }
             // Many apps give MIDI files no proper type, so everything is shown and the page checks what it gets.
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(picture ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
             try { startActivityForResult(i, PICK); } catch (ActivityNotFoundException e) { picking = null; return false; }
             return true;
         }

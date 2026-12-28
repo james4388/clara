@@ -7,7 +7,7 @@ Both shells speak the same messages, so a new feature is normally written once, 
 |---|---|---|
 | Page to shell | `webkit.messageHandlers.clara.postMessage(message)` | `claraShell.post(JSON.stringify(message))` |
 | Shell to page | `claraNative(message)` | `claraNative(message)` |
-| The shell does itself | `midi mic save sound` | `midi mic save`, as `claraShell.abilities()` says |
+| The shell does itself | `midi mic save sound scanfiles` | `midi mic save scan`, as `claraShell.abilities()` says |
 
 `app/src/platform.ts` is the only file in the page that knows which shell it is in. What a shell does not do itself, the page does
 with web standards. That is how Android gets its piano sound from Web Audio, while iPad needs its own because Web Audio goes quiet
@@ -27,6 +27,20 @@ there as soon as the microphone is on.
 | `leave` | | Android only: back was pressed on the first screen |
 | `sound.load`, `sound.on`, `sound.off`, `sound.click`, `sound.quiet`, `sound.volume`, `sound.pedal` | | Only to a shell with `sound` |
 
+Scanning, only to a shell with `scan` (it keeps the reader's files and runs them) or `scanfiles` (it only keeps them, and serves
+them to the page as `scan/seg.zip`, `scan/enc.zip`, `scan/dec.zip` and `scan/ort.wasm.gz`):
+
+| cmd | With | Meaning |
+|---|---|---|
+| `scan.state` | | Are the reader's files here? Answer: `scan` |
+| `scan.get` | `files` (`name`, `url`, `bytes`, `sha256`) | Fetch what is missing. The page has asked the player first. Answers: `scanGet` |
+| `scan.stop`, `scan.drop` | | Stop fetching; remove the files |
+| `scan.segment` | `id`, `data` (base64) | Grey tiles of 320 by 320, one after the other. Answer: `scanDone` with `data` of the same size |
+| `scan.read` | `id`, `data` (base64) | One line of music, 1280 by 256. Answer: `scanDone` with `t` and `at`, see `Tokens` in `scan/src/nets.ts` |
+| `scan.rest` | | Drop any work and give the memory back |
+
+A file input that takes images opens the camera, or the picture list.
+
 ## Shell to page: `{ type, ... }`
 
 | type | With | Meaning |
@@ -37,6 +51,9 @@ there as soon as the microphone is on.
 | `mic` | `rate`, `pcm` (base64, 16-bit, one channel) | A block of about 1,000 samples |
 | `micState` | `state` (`on`, `off`, `denied`, `failed`), `headphones`, `error` | |
 | `open` | `name`, `data` (base64) | A song file handed over by another app |
+| `scan` | `ready` | |
+| `scanGet` | `got` (bytes), then `done` or `error` | |
+| `scanDone` | `id`, and the answer or `error` | |
 | `back` | | Android's back gesture: close the panel, or the screen, or answer `leave` |
 
 A shell ignores commands it does not know, and the page ignores such messages, so either side can be newer than the other.

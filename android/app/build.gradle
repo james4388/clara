@@ -8,5 +8,9 @@ android {
     testOptions { unitTests { includeAndroidResources = true } }
     // The page is shared with the iPad app, so there is one copy of it.
     sourceSets { main { assets.srcDirs = ['../../ios/Shell/Resources'] } }
+    androidResources { ignoreAssetsPattern = '!ort.wasm.gz' } // for the iPad only
+    // Scanning is a part of its own. See scan/README.md for leaving it out.
+    if (file('../../scan/android/java').exists()) sourceSets { main { java.srcDirs += '../../scan/android/java' } }
 }
+if (file('../../scan/android/java').exists()) dependencies { implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0' }
 dependencies { testImplementation 'org.robolectric:robolectric:4.16'; testImplementation 'junit:junit:4.13.2' }

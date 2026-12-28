@@ -6,13 +6,14 @@
   "description": "Piano practice app for iPad with a reusable practice engine",
   "scripts": {
     "check": "tsc -p tsconfig.json",
-    "test": "node --test \"engine/test/*.test.ts\"",
+    "test": "node --test \"engine/test/*.test.ts\" \"scan/test/*.test.ts\"",
     "build": "node tools/build.mjs",
     "serve": "node tools/serve.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
+    "onnxruntime-web": "^1.31.1",
     "typescript": "^7.1.2"
   },
   "dependencies": {

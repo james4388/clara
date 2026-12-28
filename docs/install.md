@@ -48,7 +48,24 @@ Needs Android 12 or later.
 2. If the phone says it may not install from this source, tap **Settings**, allow it, and go back.
 3. Tap **Install**. If Play Protect asks, choose to install anyway: it warns about every app from outside the Play Store.
 
-A newer `Clara.apk` installs over the old one, and songs and progress stay. The app has no internet permission.
+A newer `Clara.apk` installs over the old one, and songs and progress stay. It fits phones and tablets with a 64-bit ARM
+processor, which is nearly all of them since 2017.
+
+The app asks for the internet permission for one thing: fetching the sheet reader, once, if you say yes. See below.
+
+## Scanning sheet music
+
+Tap **Scan sheet music** in the song list, on iPad or Android. The page in Safari cannot do this.
+
+- **Photo:** lay the page flat in good light, take the photo from right above, and fill the picture with the page. Clara marks
+  the staves it found. Lines in red are too blurry, so take that photo again.
+- **First time:** Clara asks before it fetches the sheet reader, a one-time download of 89 MB from its author's website. It
+  takes about 105 MB of space and can be removed in the settings. After that no internet is needed, and photos stay on the device.
+- **Check it:** the editor opens with your photo above the notes. **Bars to check** jumps to the bars whose lengths do not add
+  up. Tap a note to see it on the photo. A wrong pitch can also sit in a bar that adds up, so play it through once.
+- **What it reads:** printed piano music. Not handwriting. Fingerings, pedal marks, tempo and loudness are not read.
+
+A page takes a while. On iPad it is slower than on Android, because there the reader runs inside the page.
 
 ## Connecting the piano
 

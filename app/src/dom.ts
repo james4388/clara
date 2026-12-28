@@ -20,6 +20,8 @@ export function h<K extends keyof HTMLElementTagNameMap = 'div'>(tag: K | `${K}.
 }
 
 const P: Record<string, string> = {
+  camera: '<path d="M4 8.5a2 2 0 0 1 2-2h2l1.5-2.5h5L16 6.5h2a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="12.7" r="3.4"/>',
+  turn: '<path d="M19 12a7 7 0 1 1-2.2-5.1M19 3.5v4h-4"/>',
   play: '<path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/>',
   pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
   restart: '<path d="M6 5v14M19 6.2v11.6L9.5 12z"/>',

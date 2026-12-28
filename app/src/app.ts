@@ -8,7 +8,7 @@ import { loadSettings, saveSettings } from './store.ts';
 import type { AppSettings } from './store.ts';
 import type { Palette } from './fall.ts';
 
-export interface AppData { samples: Record<string, string>; songs: Record<string, string> }
+export interface AppData { samples: Record<string, string>; songs: Record<string, string>; /** Script of the sheet reader, in builds that have it. */ scanWorker?: string }
 const raw = document.getElementById('data')!.textContent!;
 export const DATA: AppData = raw.startsWith('{') ? JSON.parse(raw) : { samples: {}, songs: {} };
 

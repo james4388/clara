@@ -152,7 +152,7 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 :root[data-shape=narrow] .toast { top: calc(222px + env(safe-area-inset-top)); }
 :root[data-shape=narrow] .row.col { gap: 6px; } :root[data-shape=narrow] input[type=range] { width: 130px; }
 :root[data-shape=narrow] .pbody { padding: 4px 16px 20px; } :root[data-shape=narrow] .panel header { padding-left: 16px; }
-:root[data-shape=narrow] .editor .title { flex: 1 1 60px; } :root[data-shape=narrow] .editor .bar .seg { order: 5; flex: 1; } :root[data-shape=narrow] .editor .bar .seg button { flex: 1; }
+:root[data-shape=narrow] .editor .title { flex: 1 1 60px; } :root[data-shape=narrow] .editor .bar .seg { order: 5; flex: 1 1 100%; } :root[data-shape=narrow] .editor .bar .seg button { flex: 1; }
 
 /* A phone on its side: one row of controls, and the music gets the rest */
 :root[data-shape=short] .bar { flex-wrap: nowrap; gap: 5px; padding: 2px 6px; justify-content: space-between; overflow-x: auto; scrollbar-width: none; }

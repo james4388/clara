@@ -50,7 +50,7 @@ export class SheetView {
   /** Call when the size, theme, fingers or notes change. */
   layout(force = false): void {
     const w = this.el.clientWidth - 24;
-    if (!this.song || w < 200 || (!force && w === this.width)) return;
+    if (!this.song || w < 120 || (!force && w === this.width)) return;
     this.width = w;
     this.spans = this.pedal ? pedalSpans(this.song) : []; this.sys = this.spans.length ? WITH_PEDAL : PLAIN;
     const usable = w / this.scale;
@@ -219,6 +219,13 @@ export class SheetView {
     let y = above ? Math.min(...tips, stave.getYForLine(0) + 4) - 7 : Math.max(...tips, stave.getYForLine(4) - 4) + 15;
     for (const x of above ? list : list.reverse()) { ctx.fillText(String(x.finger), n.getAbsoluteX() + 2.5, y); y += above ? -11 : 11; }
     return above ? 0 : y - 11;
+  }
+
+  /** The song's note nearest to a tap, if one is close. */
+  noteAt(x: number, y: number): number | undefined {
+    let best: number | undefined, far = 26;
+    for (const l of this.lines) for (const [id, els] of l.notes) for (const e of els) { const r = e.getBoundingClientRect(), d = Math.hypot((r.left + r.right) / 2 - x, (r.top + r.bottom) / 2 - y); if (d < far) { far = d; best = id; } }
+    return best;
   }
 
   mark(id: number, cls: string): void {

@@ -31,6 +31,13 @@ public class StartTest {
     java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream(); Uri u=Uri.parse("content://t/1"); shadowOf(a.getContentResolver()).registerOutputStream(u,o); a.onActivityResult(4,-1,new Intent().setData(u)); System.out.println("saved: "+o+" / "+ShadowToast.getTextOfLatestToast());
     Uri f=Uri.parse("content://t/2"); shadowOf(a.getContentResolver()).registerInputStream(f,new java.io.ByteArrayInputStream("MThd".getBytes())); c.newIntent(new Intent(Intent.ACTION_VIEW).setData(f)); Thread.sleep(300); shadowOf(Looper.getMainLooper()).idle(); System.out.println("open: "+said(a));
     final Uri[][] got=new Uri[1][]; shadowOf(web(a)).getWebChromeClient().onShowFileChooser(web(a), v->got[0]=v, new P()); a.onActivityResult(3,-1,new Intent().setData(f)); System.out.println("picked: "+Arrays.toString(got[0]));
+    // a photo: the camera app gets one place to write to, and the page gets that address back
+    shadowOf(web(a)).getWebChromeClient().onShowFileChooser(web(a), v->got[0]=v, new P(){ @Override public String[] getAcceptTypes(){return new String[]{"image/*"};} @Override public boolean isCaptureEnabled(){return true;} });
+    Intent cam=shadowOf(a).getNextStartedActivityForResult().intent; while(!"android.media.action.IMAGE_CAPTURE".equals(cam.getAction())) cam=shadowOf(a).getNextStartedActivityForResult().intent; Uri spot=cam.getParcelableExtra("output"); System.out.println("camera: "+spot+" flags "+cam.getFlags());
+    PhotoSpot sp=Robolectric.setupContentProvider(PhotoSpot.class,"com.james4388.clara.photo"); try(java.io.OutputStream w1=new android.os.ParcelFileDescriptor.AutoCloseOutputStream(sp.openFile(spot,"w"))){ w1.write("JPEG".getBytes()); } a.onActivityResult(6,-1,null); assertEquals(spot,got[0][0]);
+    try(java.io.InputStream r1=new android.os.ParcelFileDescriptor.AutoCloseInputStream(sp.openFile(spot,"r"))){ assertEquals("JPEG",new String(r1.readAllBytes())); }
+    shadowOf(web(a)).getWebChromeClient().onShowFileChooser(web(a), v->got[0]=v, new P(){ @Override public String[] getAcceptTypes(){return new String[]{"image/*"};} @Override public boolean isCaptureEnabled(){return true;} }); a.onActivityResult(6,0,null); assertNull(got[0]);
+    post(a,"{\"cmd\":\"scan.state\"}"); Thread.sleep(100); shadowOf(Looper.getMainLooper()).idle(); System.out.println("scan: "+said(a));
     c.pause().stop().destroy();
   }
   static class P extends WebChromeClient.FileChooserParams { public int getMode(){return 1;} public String[] getAcceptTypes(){return new String[0];} public boolean isCaptureEnabled(){return false;} public CharSequence getTitle(){return "";} public String getFilenameHint(){return null;} public Intent createIntent(){return new Intent();} }

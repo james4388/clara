@@ -74,7 +74,11 @@ function decodeXml(b: Uint8Array): string {
   return new TextDecoder(utf16 ? (b[0] === 0xff ? 'utf-16le' : 'utf-16be') : 'utf-8').decode(b);
 }
 
-export async function readMusicXmlFile(data: Uint8Array | ArrayBuffer, opts: { title?: string } = {}): Promise<Song> {
+/** Told where each written note and bar landed in the song, for tools that point back at the score. Repeats are told each time they are played. */
+export interface XmlTrace { note?(id: string, note: Note): void; bar?(index: number, tick: number, length: number): void }
+export interface XmlOptions { title?: string; trace?: XmlTrace }
+
+export async function readMusicXmlFile(data: Uint8Array | ArrayBuffer, opts: XmlOptions = {}): Promise<Song> {
   const b = data instanceof Uint8Array ? data : new Uint8Array(data);
   return readMusicXml(b[0] === 0x50 && b[1] === 0x4b ? await unzipMxl(b) : decodeXml(b), opts);
 }
@@ -82,10 +86,10 @@ export async function readMusicXmlFile(data: Uint8Array | ArrayBuffer, opts: { t
 const STEP: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const PPQ = 480;
 
-interface MNote { at: number; dur: number; pitch: number; staff: number; finger: number; tieStart: boolean; tieStop: boolean; vel: number }
+interface MNote { id: string; at: number; dur: number; pitch: number; staff: number; finger: number; tieStart: boolean; tieStop: boolean; vel: number }
 interface MBar { notes: MNote[]; len: number; tempo: { at: number; bpm: number }[]; pedal: { at: number; down: boolean }[]; key?: { fifths: number; minor: boolean }; meter?: { num: number; den: number }; fwd: boolean; back: number; ending: number[]; label: string }
 
-export function readMusicXml(src: string, opts: { title?: string } = {}): Song {
+export function readMusicXml(src: string, opts: XmlOptions = {}): Song {
   const score = kid(parseXml(src), 'score-partwise');
   if (!score) throw new Error('This is not a MusicXML score I can read.');
   const song: Song = {
@@ -140,7 +144,7 @@ export function readMusicXml(src: string, opts: { title?: string } = {}): Song {
             const ties = e.kids.filter(k => k.name === 'tie').map(k => k.attrs.type);
             const f = e.kids.filter(k => k.name === 'notations').flatMap(k => k.kids).filter(k => k.name === 'technical').flatMap(k => k.kids).find(k => k.name === 'fingering');
             const fn = parseInt(f?.text ?? '');
-            bar.notes.push({ at: grace ? Math.max(0, at - PPQ / 8) : at, dur: grace ? PPQ / 8 : dur, pitch: (num(p, 'octave') + 1) * 12 + STEP[val(p, 'step')] + num(p, 'alter'),
+            bar.notes.push({ id: e.attrs.id ?? '', at: grace ? Math.max(0, at - PPQ / 8) : at, dur: grace ? PPQ / 8 : dur, pitch: (num(p, 'octave') + 1) * 12 + STEP[val(p, 'step')] + num(p, 'alter'),
               staff: num(e, 'staff') || 1, finger: fn >= 1 && fn <= 5 ? fn : 0, tieStart: ties.includes('start'), tieStop: ties.includes('stop'), vel: loud });
           }
           if (!chord && !kid(e, 'grace')) { last = t; t += dur; max = Math.max(max, t); } else if (!chord) last = t;
@@ -195,6 +199,7 @@ export function readMusicXml(src: string, opts: { title?: string } = {}): Song {
     const cur = song.meters.at(-1);
     if (!cur || cur.num !== want.num || cur.den !== want.den) song.meters.push({ tick, ...want });
     if (lb.label) song.markers.push({ tick, text: lb.label });
+    opts.trace?.bar?.(bi, tick, len);
     partBars.forEach((p, pi) => {
       const bar = p.bars[bi];
       if (!bar) return;
@@ -202,9 +207,10 @@ export function readMusicXml(src: string, opts: { title?: string } = {}): Song {
       for (const n of bar.notes) {
         const part = partFor(pi, n.staff), k = part + ':' + n.pitch;
         const open = tied.get(k);
-        if (n.tieStop && open && Math.abs(open.start + open.dur - (tick + n.at)) < 5) { open.dur += n.dur; if (!n.tieStart) tied.delete(k); continue; }
+        if (n.tieStop && open && Math.abs(open.start + open.dur - (tick + n.at)) < 5) { open.dur += n.dur; if (n.id) opts.trace?.note?.(n.id, open); if (!n.tieStart) tied.delete(k); continue; }
         const note: Note = { id: id++, pitch: n.pitch, start: tick + n.at, dur: Math.max(1, n.dur), vel: Math.round(n.vel), hand: null, finger: n.finger, fingerSource: n.finger ? 'file' : 'none', part };
         song.notes.push(note);
+        if (n.id) opts.trace?.note?.(n.id, note);
         song.parts[part].noteCount++; song.parts[part].meanPitch += n.pitch;
         if (n.tieStart) tied.set(k, note); else tied.delete(k);
       }

@@ -10,10 +10,11 @@ struct WebScreen: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: WebController, context: Context) {}
 }
 
-final class WebController: UIViewController, WKScriptMessageHandler, WKURLSchemeHandler, WKUIDelegate {
+final class WebController: UIViewController, WKScriptMessageHandler, WKURLSchemeHandler, WKUIDelegate, WKNavigationDelegate {
     private var web: WKWebView!
     private let midi = MidiPort()
     private let audio = AudioBox()
+    private let scan = ScanBox() // scan
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -27,12 +28,14 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.uiDelegate = self
+        web.navigationDelegate = self
         web.isOpaque = false
         web.backgroundColor = .black
         web.isInspectable = true
         view.addSubview(web)
         web.load(URLRequest(url: URL(string: "clara://app/index.html")!))
 
+        scan.send = { [weak self] message in self?.send(message) } // scan
         midi.onEvent = { [weak self] status, d1, d2, ago in
             self?.send(["type": "midi", "d": [Int(status), Int(d1), Int(d2)], "ago": ago])
         }
@@ -69,7 +72,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
             if let name = m["name"] as? String, let s = m["data"] as? String, let data = Data(base64Encoded: s) { share(name: name, data: data) }
         case "awake": UIApplication.shared.isIdleTimerDisabled = flag("on")
         case "look": web.backgroundColor = flag("dark") ? UIColor(red: 0.11, green: 0.09, blue: 0.13, alpha: 1) : UIColor(red: 0.98, green: 0.97, blue: 0.95, alpha: 1)
-        default: break
+        default: _ = scan.take(cmd, m) // scan
         }
     }
 
@@ -102,16 +105,29 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
     // MARK: Serving the page
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-        guard let url = Bundle.main.url(forResource: "clara", withExtension: "html") ?? Self.packagePage, let data = try? Data(contentsOf: url) else {
+        var file = Bundle.main.url(forResource: "clara", withExtension: "html") ?? Self.packagePage, kind = "text/html; charset=utf-8"
+        if let path = task.request.url?.path, path.hasPrefix("/scan/") { file = scan.file(path); kind = "application/octet-stream" } // scan
+        guard let url = file, let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
             task.didFailWithError(URLError(.fileDoesNotExist)); return
         }
         let head = HTTPURLResponse(url: task.request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
-                                   headerFields: ["Content-Type": "text/html; charset=utf-8", "Content-Length": String(data.count)])!
+                                   headerFields: ["Content-Type": kind, "Content-Length": String(data.count)])!
         task.didReceive(head)
         task.didReceive(data)
         task.didFinish()
     }
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+
+    /// A link in the credits opens in Safari.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url, url.scheme == "https" { UIApplication.shared.open(url) }
+        return nil
+    }
+
+    /// The system may take the page's memory back. Starting over beats a blank screen.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        web.load(URLRequest(url: URL(string: "clara://app/index.html")!))
+    }
 
     private static var packagePage: URL? {
         #if SWIFT_PACKAGE
