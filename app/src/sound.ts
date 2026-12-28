@@ -1,4 +1,4 @@
-import { fromB64, isNative, native } from './platform.ts';
+import { audioUse, fromB64, isNative, native } from './platform.ts';
 
 /** The app's own piano. Web Audio in a browser, the shell's sampler inside the iPad app. */
 export interface Sound {
@@ -16,8 +16,7 @@ export interface Sound {
 let ctx: AudioContext | null = null;
 export function audioContext(): AudioContext {
   if (!ctx) {
-    const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
-    if (s) try { s.type = 'playback'; } catch { /* older Safari */ }
+    audioUse('playback');
     ctx = new AudioContext({ latencyHint: 'interactive' });
   }
   if (ctx.state !== 'running') void ctx.resume();

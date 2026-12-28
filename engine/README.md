@@ -1,0 +1,93 @@
+# The engine
+
+Everything about music and practising, and nothing about screens, sound or devices. It has no dependencies and runs in a
+browser, in Node, and in any JavaScript runtime with `atob`. Import from `engine/src/index.ts`.
+
+## The idea
+
+```
+file ─ readMidi / readMusicXml ─▶ Song ─▶ autoFinger ─▶ PracticeSession ─▶ events ─▶ your screen and speakers
+                                   │                         ▲
+                                   ├▶ buildScore (staves)     └─ noteOn(pitch, velocity, time) from MIDI, Listener or touch
+                                   └▶ Editor (undo) ─▶ writeMidi
+```
+
+`Song` is plain data: notes with a pitch, start and length in ticks, a **hand** (`'L'`, `'R'`, or `null` for backing music) and
+a **finger** (1 to 5) that remembers whether it came from the file, the algorithm or the player.
+
+## A practice screen
+
+```ts
+const song = readMidi(bytes);            // decides the hands, keeps fingers found in the file
+autoFinger(song);                        // fills in the rest
+
+const session = new PracticeSession(song, { mode: 'wait', hands: 'R', speed: 0.7 });
+session.on(e => {
+  if (e.type === 'sound') speaker.play(e.note.pitch, e.note.vel, e.at, e.durMs);
+  if (e.type === 'waiting') screen.light(e.notes);
+  if (e.type === 'result') score.add(e.result);
+});
+session.play(performance.now());
+// every frame:       session.advance(performance.now()); screen.draw(session.tick);
+// on a key press:    session.noteOn(pitch, velocity, performance.now());
+// any time:          session.update({ hands: 'both', speed: 0.9, loop: { from, to } });
+```
+
+| Mode | What happens |
+|---|---|
+| `watch` | The app plays, nothing is judged |
+| `wait` | The music stops at each note or chord until the player has it |
+| `flow` | The music keeps going, and notes are good, early, late or missed |
+
+All times you pass in are milliseconds from one clock of your choice, so tests can run a whole piece in no time.
+
+## A lesson app
+
+A lesson is a list of steps, each a title, practice settings and a goal. `planSong` writes one for any song (watch, hands
+apart, together, in time, joined to the phrase before, then up to speed). A teacher's own lesson is the same shape:
+
+```ts
+const lesson: Lesson = { title: 'Crossing the thumb', steps: [
+  { title: 'Watch',       settings: { mode: 'watch', loop } },
+  { title: 'Right hand',  settings: { mode: 'wait', hands: 'R', speed: 0.6, loop }, goal: { accuracy: 0.9 } },
+] };
+const runner = new LessonRunner(session, lesson, e => { /* step, passed, again, finished: say something kind */ });
+runner.start();
+```
+
+`suggest(score.bars, session.bars)` turns the player's own mistakes into the next thing to practise: which bars, which hand, how
+fast, and why. [examples/coach.ts](examples/coach.ts) is a complete coach with a simulated pupil in about 40 lines.
+
+What a lesson app would still need of its own: lesson content, a place to keep pupils' progress, and words or a voice. The
+engine gives it reasons and numbers, never sentences for the screen, apart from the step titles `planSong` writes.
+
+## Parts
+
+| File | Gives you |
+|---|---|
+| `midi.ts` | `readMidi`, `writeMidi`. Fingers are read from the Yamaha XF fingering event and from digit-only text events on notes, and written as the XF event |
+| `musicxml.ts` | `readMusicXmlFile` for .musicxml and .mxl, with fingers and repeats |
+| `hands.ts` | `decideHands`: tracks and names first, then `splitHands`, a search that weighs reach, movement and crossing |
+| `fingering.ts` | `autoFinger`: finds the least awkward fingers for the whole line, never touching fingers from the file or the player |
+| `notation.ts` | `buildScore`: bars, voices, rests, ties and beams, ready for any staff drawing library |
+| `theory.ts` | Keys, note spelling, note names, chord names |
+| `practice.ts`, `score.ts` | The session, and what to remember about how it went |
+| `coach.ts` | `suggest`, `phrases`, `planSong`, `LessonRunner` |
+| `edit.ts` | `Editor`: hand, finger, move, length, add, delete, quantize, with undo. Also `transpose` |
+| `record.ts`, `make.ts` | A song from live playing, or from a line of text: `writeLine(song, 'R', 'C4/1:1 D4 E4 r F4:2')` |
+| `listen/` | `Listener`: feed it microphone samples, tell it what to expect, and it reports struck keys |
+
+## How well the hard parts work
+
+Measured on music the engine was not tuned on, unless noted.
+
+| Part | Result |
+|---|---|
+| Hand split with no track information | 92.8% of 185,535 notes in 69 classical pieces. Splitting at middle C gives 82.7% |
+| Automatic fingers | Same finger as the printed one 57 to 58% of the time (1,626 printed fingers, 7 scores). Two pianists agree about 60 to 80% of the time in published studies |
+| Notation | 70 real files with no bar that fails to add up. Fast ornaments and loosely played files are simplified |
+| Listener, told what to expect | 95% of notes and 93% of whole chords in slower concert pieces, 78 to 88% of notes in very fast ones |
+| Listener, chord with one wrong key | Accepted 12 to 21% of the time. Use MIDI where that matters |
+| Listener delay | About 70 ms |
+
+The listener was trained on synthetic piano sound and measured on real recordings, not yet on an iPad in a room.

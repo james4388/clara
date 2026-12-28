@@ -64,7 +64,7 @@ h1, h2, h3, p { margin: 0; }
 .stage[data-view=fall] .sheet, .stage[data-view=sheet] .fall { display: none; }
 .stage[data-view=both] .live { top: auto; bottom: calc(100% - min(38%, 262px) - 40px); }
 .stage[data-view=both] .sheet { flex: 0 0 min(38%, 262px); border-bottom: 1px solid var(--line); }
-.sheet { flex: 1; overflow-y: auto; background: var(--bg); touch-action: pan-y; }
+.sheet { flex: 1; overflow: hidden auto; background: var(--bg); touch-action: pan-y; }
 .pages { position: relative; padding: 0 12px; }
 .system { position: relative; }
 .system svg { display: block; overflow: visible; }

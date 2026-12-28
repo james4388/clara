@@ -67,6 +67,15 @@ export class MidiLink {
   send(bytes: number[]): void { if (isNative) native('midi.out', { bytes }); else for (const o of this.outs) o.send(bytes); }
 }
 
+/**
+ * Safari sorts pages by how they use sound. 'playback' plays even with the iPad muted, but refuses the
+ * microphone, so it has to change before listening starts and back afterwards.
+ */
+export function audioUse(type: 'playback' | 'play-and-record'): void {
+  const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  if (s) try { s.type = type; } catch { /* older Safari */ }
+}
+
 export type MicState = 'off' | 'starting' | 'on' | 'denied' | 'failed';
 
 /** Raw microphone samples, with the browser's speech clean-up switched off. */
@@ -95,6 +104,8 @@ export class Mic {
     if (isNative) { native('mic.start'); return; }
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotFoundError');
+      ctx();
+      audioUse('play-and-record');
       const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       const ac = ctx();
       const src = ac.createMediaStreamSource(s);
@@ -119,10 +130,11 @@ export class Mic {
       const n = (e as DOMException).name;
       this.state = n === 'NotAllowedError' || n === 'SecurityError' ? 'denied' : 'failed';
       this.why = n;
+      audioUse('playback');
     }
     this.changed();
   }
-  stop(): void { if (isNative) native('mic.stop'); this.stopWeb?.(); this.stopWeb = null; this.state = 'off'; this.changed(); }
+  stop(): void { if (isNative) native('mic.stop'); if (this.stopWeb) { this.stopWeb(); audioUse('playback'); } this.stopWeb = null; this.state = 'off'; this.changed(); }
 }
 
 /** Hands a file to the person: share sheet in the app, download in a browser. */
