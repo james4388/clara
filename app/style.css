@@ -29,7 +29,7 @@ h1, h2, h3, p { margin: 0; }
 .seg button[aria-pressed=true] { background: var(--raise); color: var(--ink); box-shadow: 0 1px 3px #0004; }
 
 /* Songs */
-.library { height: 100%; overflow-y: auto; padding: 26px max(28px, calc(50% - 560px)) 60px; -webkit-overflow-scrolling: touch; }
+.library { --top: 26px; height: 100%; overflow-y: auto; padding: var(--top) max(28px, calc(50% - 560px)) 60px; -webkit-overflow-scrolling: touch; }
 .lib .status { max-width: none; }
 .lib { display: grid; grid-template-columns: 1fr auto auto; gap: 26px; align-items: center; }
 .lib h1 { font-size: 40px; line-height: 1.05; font-weight: 800; letter-spacing: -.02em; }
@@ -50,6 +50,12 @@ h1, h2, h3, p { margin: 0; }
 .songwrap { position: relative; }
 .songwrap .more { position: absolute; top: 3px; right: 3px; color: var(--soft); }
 .songwrap .st { padding-right: 30px; }
+/* The search field stays in reach above a long list */
+.search { position: sticky; top: calc(-1 * var(--top)); z-index: 2; margin: 6px -8px 0; padding: 8px; background: var(--bg); }
+.search label { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 50px 0 15px; border-radius: 24px; background: var(--panel); color: var(--soft); cursor: text; } .search label:focus-within { box-shadow: 0 0 0 2px var(--L); } .search label svg { flex: none; }
+.searchfield { flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 17px; -webkit-user-select: text; user-select: text; } .searchfield:focus-visible { outline: 0; } .searchfield::placeholder { color: var(--soft); opacity: 1; }
+.search .ib { position: absolute; right: 11px; top: 10px; color: var(--soft); }
+.found.on { min-height: calc(100% - 64px); } .library h2 small { font-size: 16px; font-weight: 600; color: var(--soft); margin-left: 9px; } .nothing { color: var(--soft); padding: 20px 0 2px; overflow-wrap: anywhere; } .st { overflow-wrap: anywhere; } .moresongs { height: 1px; }
 
 /* Player */
 .player, .editor { height: 100%; display: flex; flex-direction: column; }
@@ -157,7 +163,7 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 @media (min-width: 600px) and (max-width: 900px) { :root[data-shape=wide] .player .bar .seg { order: 5; } }
 
 /* A phone upright */
-:root[data-shape=narrow] .library { padding: 18px 16px 50px; }
+:root[data-shape=narrow] .library { --top: 18px; padding: var(--top) 16px 50px; }
 :root[data-shape=narrow] .week i { width: auto; flex: 1; }
 :root:not([data-shape=wide]) .status { padding: 0 11px; min-height: 38px; } :root:not([data-shape=wide]) .player .status span { display: none; }
 :root[data-shape=narrow] .player .bar { flex-wrap: nowrap; gap: 0; padding: 4px 4px; } :root[data-shape=narrow] .player .status { margin-right: 4px; }
@@ -179,7 +185,7 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 :root[data-shape=short] .timeline { height: 22px; margin: 1px 12px 3px; } :root[data-shape=short] .grip::after { width: 16px; height: 16px; left: 14px; }
 :root[data-shape=short] .lessonbar { margin: 0 10px 3px; padding: 0 4px 0 14px; } :root[data-shape=short] .lessonbar .ghost { min-height: 36px; }
 :root[data-shape=short] .stage[data-view=both] .sheet { flex-basis: 50%; overflow-y: hidden; } :root[data-shape=short] .stage[data-view=both] .live { bottom: calc(50% - 40px); }
-:root[data-shape=short] .library { padding: 14px 20px 40px; } :root[data-shape=short] .libacts { margin: 14px 0 4px; } :root[data-shape=short] .library h2 { margin: 16px 0 10px; }
+:root[data-shape=short] .library { --top: 14px; padding: var(--top) 20px 40px; } :root[data-shape=short] .libacts { margin: 14px 0 4px; } :root[data-shape=short] .library h2 { margin: 16px 0 10px; }
 :root[data-shape=short] .lib { grid-template-columns: 1fr auto auto; } :root[data-shape=short] .week { grid-column: auto; grid-row: auto; height: 46px; } :root[data-shape=short] .lib h1 { font-size: 30px; }
 :root[data-shape=short] .toast { top: calc(80px + env(safe-area-inset-top)); } :root[data-shape=short] .panel { max-height: 94dvh; } :root[data-shape=short] .scrim { padding: 8px; }
 @media (max-width: 780px) { :root[data-shape=short] .restart { display: none; } }
