@@ -1,14 +1,14 @@
-import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songTimes, writeMidi } from '../../engine/src/index.ts';
-import type { Song } from '../../engine/src/index.ts';
+import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songLevel, songTimes, writeMidi } from '../../engine/src/index.ts';
+import type { Song, Spot } from '../../engine/src/index.ts';
 import { DATA, voice, hearing, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
 import { h, icon, segmented, sheetPanel, toast } from './dom.ts';
 import type { ScanPart } from './extras.ts';
 import { DEVICE, can, fromB64 } from './platform.ts';
 import { BUILT_INS } from './songs.ts';
-import { dayKey, dropSong, listSongs, loadProgress, practiceDays, putSong } from './store.ts';
+import { dayKey, dropSong, listSongs, loadLevels, loadProgress, practiceDays, putSong, saveLevels, saveProgress } from './store.ts';
 import type { StoredSong } from './store.ts';
 
-export interface OpenSong { id: string; song: Song; /** Start playing at once. */ play?: boolean }
+export interface OpenSong { id: string; song: Song; /** Start playing at once. */ play?: boolean; /** Start with practice for this place. */ fix?: Spot }
 type Go = (s: OpenSong) => void;
 
 /** Reads any song file into the library. */
@@ -49,9 +49,25 @@ export function nameField(s: StoredSong, changed: () => void = () => {}): { el: 
   return { el, save, drop() { gone = true; } };
 }
 
-const LEVEL = ['', 'First steps', 'Easy', 'Middling', 'Hard'];
+// ---- how hard a song is
+const levels = loadLevels();
+/** Clara's estimate, worked out once per song. */
+export function estimate(id: string, song: Song): number { if (levels[id] === undefined) { levels[id] = Math.round(songLevel(song) * 10) / 10; saveLevels(levels); } return levels[id]; }
+/** Its notes changed, so it has to be judged anew. */
+export function forgetLevel(id: string): void { delete levels[id]; saveLevels(levels); }
+/** What to show: the player's own word first, then the estimate if there is one yet. */
+export function levelOf(id: string): { level: number; own: boolean } | null { const own = loadProgress(id).level; return own ? { level: own, own: true } : levels[id] !== undefined ? { level: levels[id], own: false } : null; }
+export const levelText = (id: string) => { const l = levelOf(id); return l ? `Level ${Math.round(l.level)}` : ''; };
+/** The player can say it better. */
+export function levelChoice(id: string, song: () => Song, changed: () => void = () => {}): HTMLElement {
+  const box = h('div.row.col'), draw = () => {
+    const est = Math.round(estimate(id, song())), own = loadProgress(id).level;
+    box.replaceChildren(h('span', 'Level'), segmented('Level', Array.from({ length: 9 }, (_, i) => [String(i + 1), String(i + 1)] as [string, string]), String(own ?? est), v => { const p = loadProgress(id); p.level = Number(v) === est ? undefined : Number(v); saveProgress(id, p); draw(); changed(); }), h('small', own ? `Your own choice. Clara's estimate from the notes is ${est}.` : 'Clara\'s estimate from the notes. Tap another number if it feels harder or easier.'));
+  };
+  draw(); return box;
+}
 
-export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(v: { el: HTMLElement; leave(): void }): void; back(): void; check: Go; record(): void }): { el: HTMLElement; leave(): void } {
+export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(v: { el: HTMLElement; leave(): void }): void; back(): void; check: Go; record(): void; learn(): HTMLElement }): { el: HTMLElement; leave(): void } {
   const list = h('div.songs'), mine = h('div.songs');
   const mineHead = h('h2', 'Your songs');
   const pick = h('input', { type: 'file', multiple: true, accept: '.mid,.midi,.kar,.rmi,.mxl,.musicxml,.xml,audio/midi,audio/x-midi,application/octet-stream', class: 'hide', 'aria-label': 'Choose song files' });
@@ -71,20 +87,27 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
     const last = p.runs.at(-1);
     const c = h('button.song', { type: 'button', onclick: () => { sound.unlock(); open(); } },
       h('span.st', title), h('span.sw', who),
-      h('span.sf', h('span.stars', { 'aria-label': `${best} of 3 stars` }, ...[1, 2, 3].map(i => { const s = icon('star', 15); if (i > best) s.classList.add('off'); return s; })), last ? h('span', `last ${Math.round(last.accuracy * 100)}%`) : h('span', note)));
+      h('span.sf', h('span.stars', { 'aria-label': `${best} of 3 stars` }, ...[1, 2, 3].map(i => { const s = icon('star', 15); if (i > best) s.classList.add('off'); return s; })), last ? h('span', `last ${Math.round(last.accuracy * 100)}%`) : note ? h('span', note) : null, h('span.lv', levelText(id))));
     return more ? h('div.songwrap', c, h('button.ib.more', { 'aria-label': `Rename or remove ${title}`, onclick: more }, icon('more'))) : c;
   };
 
   async function refresh() {
     const all = await listSongs();
     mineHead.hidden = !all.length;
-    mine.replaceChildren(...all.map(s => card(s.id, s.title, s.composer || time(s.seconds), s.hasFingers ? 'has fingerings' : time(s.seconds), () => go({ id: s.id, song: loadStored(s) }), () => {
+    mine.replaceChildren(...all.map(s => card(s.id, s.title, s.composer || time(s.seconds), s.composer ? time(s.seconds) : '', () => go({ id: s.id, song: loadStored(s) }), () => {
       const name = nameField(s, () => void refresh());
-      const close = sheetPanel(s.title, [h('p', 'Name'), name.el, h('button.wide.danger', { onclick: async () => { name.drop(); await dropSong(s.id); scan?.forget(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)], () => name.save());
+      const close = sheetPanel(s.title, [h('p', 'Name'), name.el, levelChoice(s.id, () => loadStored(s), () => void refresh()), h('button.wide.danger', { onclick: async () => { name.drop(); await dropSong(s.id); scan?.forget(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)], () => name.save());
     })));
   }
-  list.append(...BUILT_INS.map(b => card(b.id, b.title, b.composer, LEVEL[b.level], () => go({ id: b.id, song: loadBuiltIn(b.id) }))));
-  void refresh();
+  const builtIns = () => list.replaceChildren(...[...BUILT_INS].sort((a, b) => (levelOf(a.id)?.level ?? a.level) - (levelOf(b.id)?.level ?? b.level)).map(b => card(b.id, b.title, b.composer, '', () => go({ id: b.id, song: loadBuiltIn(b.id) }))));
+  builtIns();
+  // Levels nobody has worked out yet, one song at a time, so that the screen stays free.
+  let here = true;
+  void refresh().then(async () => {
+    const rest: [string, () => Song][] = [...BUILT_INS.map(b => [b.id, () => loadBuiltIn(b.id)] as [string, () => Song]), ...(await listSongs()).map(s => [s.id, () => loadStored(s)] as [string, () => Song])].filter(([id]) => levels[id] === undefined);
+    for (const [id, load] of rest) { await new Promise(ok => setTimeout(ok, 30)); if (!here) return; try { estimate(id, load()); } catch { /* not a song after all */ } }
+    if (rest.length && here) { builtIns(); void refresh(); }
+  });
 
   // Practice days: a small keyboard, one key a day, filled by minutes.
   const days = practiceDays(), week = h('div.week', { role: 'img' });
@@ -106,8 +129,8 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
   const el = h('main.library',
     h('header.lib', h('div', h('h1', 'Clara'), h('p', streak > 1 ? `${streak} days in a row` : total >= 1 ? `${Math.round(total)} minutes in two weeks` : 'Pick a song, or bring your own MIDI file')), week, status),
     h('div.libacts', h('button.primary', { type: 'button', onclick: () => pick.click() }, icon('open', 20), 'Open MIDI or MusicXML'), scan && open ? scan.button(open.view, open.back, open.check) : null, recBtn, pick),
-    mineHead, mine, h('h2', 'Songs to start with'), list);
-  return { el, leave: () => { offDev(); } };
+    open?.learn() ?? null, mineHead, mine, h('h2', 'Songs to start with'), list);
+  return { el, leave: () => { here = false; offDev(); } };
 }
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 

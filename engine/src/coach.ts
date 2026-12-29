@@ -42,8 +42,23 @@ export interface LessonStep {
   settings: Partial<PracticeSettings>;
   /** Passed when one run of the range reaches this accuracy (0 to 1), or on finishing when absent. */
   goal?: { accuracy: number };
+  /** Rounds of the loop in a row that must reach the goal. One when absent. */
+  rounds?: number;
+  /** In time, from very slow upward: every round that works makes the next one faster, two in a row that don't make it slower. */
+  climb?: { from: number; to: number };
+  /** The notes stay hidden, to show that the hand has them. After a round that failed they come back once. */
+  blind?: boolean;
+  /** Point out the notes that both hands strike together. */
+  anchors?: boolean;
 }
-export interface Lesson { title: string; steps: LessonStep[] }
+/** `parts` are the groups of bars a song was cut into, by the numbers of their first step and of the one after their last. */
+export interface Lesson { title: string; steps: LessonStep[]; parts?: { title: string; from: number; to: number; first: number; last: number }[] }
+
+/** What goes with a speed: at a tenth of it a click helps nobody, a count-in takes all day, and the eye is less exact about time. */
+export function pacing(session: PracticeSession, tick: number, speed: number, windowMs: number): Partial<PracticeSettings> {
+  const b = session.bars.find(x => x.end > tick + 1) ?? session.bars[0], beat = (session.tempo.toSec(b.start + b.beat) - session.tempo.toSec(b.start)) / speed, per = Math.max(2, Math.round((b.end - b.start) / b.beat)), count = beat * per <= 3.2 ? per : beat * 2 <= 3.2 ? 2 : 0;
+  return { speed, windowMs: Math.round(windowMs * Math.min(2, 1 / Math.sqrt(Math.min(1, speed)))), metronome: beat < 1.5, countInBeats: count, leadIn: count ? 0 : 2, loopRest: count ? 0 : 1.5 };
+}
 
 /** Splits a song into phrases of about four bars, preferring to break where the music breathes. */
 export function phrases(song: Song, layout: Bar[], size = 4): { from: number; to: number }[] {
@@ -60,28 +75,51 @@ export function phrases(song: Song, layout: Bar[], size = 4): { from: number; to
   return out.filter(p => song.notes.some(n => n.hand && n.start >= layout[p.from].start && n.start < layout[p.to - 1].end));
 }
 
-/** Makes a lesson from any song: each phrase hands apart, then together, then joined to the last one, then up to speed. */
-export function planSong(song: Song, layout: Bar[]): Lesson {
-  const steps: LessonStep[] = [];
-  const ph = phrases(song, layout);
+/** How many bars to learn at once: fewer where the hands have more to do. */
+export function groupSize(song: Song, layout: Bar[]): number { const n = song.notes.filter(x => x.hand), used = new Set(n.map(x => layout.findIndex(b => b.end > x.start))).size || 1, hands = new Set(n.map(x => x.hand)).size || 1, busy = n.length / used / hands; return busy > 14 ? 1 : busy > 2.5 ? 2 : 4; }
+
+/**
+ * Makes a lesson from any song, a few bars at a time: hear it, the right hand from very slow up to speed, then without the notes,
+ * the left hand in the same way, then both, slowly again, with the notes that fall together as anchors. After that it is joined to
+ * what came before.
+ */
+export function planSong(song: Song, layout: Bar[], o: { from?: number; to?: number; size?: number } = {}): Lesson {
+  const steps: LessonStep[] = [], parts: NonNullable<Lesson['parts']> = [], low = o.from ?? 0.1, top = o.to ?? 1;
+  const ph = phrases(song, layout, o.size ?? groupSize(song, layout));
   const range = (a: number, b: number) => ({ from: layout[a].start, to: layout[b - 1].end });
-  const bars = (a: number, b: number) => (b - a === 1 ? `bar ${a + 1}` : `bars ${a + 1} to ${b}`);
+  const bars = (a: number, b: number) => (b - a === 1 ? `bar ${a + 1}` : `bars ${a + 1} to ${b}`), cap = (s: string) => s[0].toUpperCase() + s.slice(1);
   ph.forEach((p, i) => {
-    const loop = range(p.from, p.to);
+    const loop = range(p.from, p.to), where = bars(p.from, p.to), first = steps.length;
     const has = (h: Hand) => song.notes.some(n => n.hand === h && n.start >= loop.from && n.start < loop.to);
-    const where = bars(p.from, p.to);
-    steps.push({ title: `Watch ${where}`, settings: { mode: 'watch', hands: 'both', speed: 0.8, loop } });
-    if (has('R')) steps.push({ title: `Right hand, ${where}`, settings: { mode: 'wait', hands: 'R', speed: 0.7, loop, playOther: false }, goal: { accuracy: 0.85 } });
-    if (has('L')) steps.push({ title: `Left hand, ${where}`, settings: { mode: 'wait', hands: 'L', speed: 0.7, loop, playOther: false }, goal: { accuracy: 0.85 } });
-    if (has('R') && has('L')) steps.push({ title: `Both hands, ${where}`, settings: { mode: 'wait', hands: 'both', speed: 0.7, loop }, goal: { accuracy: 0.85 } });
-    steps.push({ title: `In time, ${where}`, settings: { mode: 'flow', hands: 'both', speed: 0.7, loop, metronome: true, countInBeats: 4 }, goal: { accuracy: 0.8 } });
-    if (i > 0) steps.push({ title: `Join ${bars(ph[i - 1].from, p.to)}`, settings: { mode: 'flow', hands: 'both', speed: 0.7, loop: range(ph[i - 1].from, p.to), metronome: true, countInBeats: 4 }, goal: { accuracy: 0.8 } });
+    steps.push({ title: `Listen to ${where}`, settings: { mode: 'watch', hands: 'both', speed: 1, loop } });
+    for (const h of ['R', 'L'] as const) if (has(h)) {
+      const name = h === 'R' ? 'Right hand' : 'Left hand';
+      steps.push({ title: `${name}, ${where}, slow and then faster`, settings: { mode: 'flow', hands: h, loop, playOther: false }, climb: { from: low, to: top }, goal: { accuracy: 0.9 } });
+      steps.push({ title: `${name}, ${where}, without the notes`, settings: { mode: 'flow', hands: h, speed: Math.max(low, top * 0.7), loop, playOther: false, metronome: true, countInBeats: 4 }, blind: true, goal: { accuracy: 0.85 } });
+    }
+    if (has('R') && has('L')) steps.push({ title: `Both hands, ${where}, slow and then faster`, settings: { mode: 'flow', hands: 'both', loop }, climb: { from: low, to: top }, anchors: true, goal: { accuracy: 0.88 } });
+    if (i > 0) steps.push({ title: `Join it on, ${bars(ph[i - 1].from, p.to)}`, settings: { mode: 'flow', hands: 'both', loop: range(ph[i - 1].from, p.to) }, climb: { from: Math.max(low, top * 0.6), to: top }, goal: { accuracy: 0.85 } });
+    parts.push({ title: cap(where), from: first, to: steps.length, first: p.from, last: p.to - 1 });
   });
-  for (const speed of [0.75, 0.9, 1]) steps.push({ title: `Whole piece at ${Math.round(speed * 100)}%`, settings: { mode: 'flow', hands: 'both', speed, loop: null, metronome: false, countInBeats: 4 }, goal: { accuracy: 0.8 } });
-  return { title: song.title, steps };
+  const first = steps.length;
+  for (const f of [0.75, 1]) steps.push({ title: `The whole piece at ${Math.round(top * f * 100)}%`, settings: { mode: 'flow', hands: 'both', speed: Math.round(top * f * 20) / 20, loop: null, countInBeats: 4 }, goal: { accuracy: 0.8 } });
+  parts.push({ title: 'The whole piece', from: first, to: steps.length, first: 0, last: layout.length - 1 });
+  return { title: song.title, steps, parts };
 }
 
-export type LessonEvent = { type: 'step'; index: number; step: LessonStep } | { type: 'passed'; index: number; accuracy: number } | { type: 'again'; index: number; accuracy: number } | { type: 'finished' };
+export type LessonEvent =
+  | { type: 'step'; index: number; step: LessonStep }
+  | { type: 'passed'; index: number; accuracy: number }
+  /** A round reached the goal, and the step asks for more of them in a row. */
+  | { type: 'round'; index: number; accuracy: number; clean: number; need: number }
+  | { type: 'again'; index: number; accuracy: number }
+  /** Rounds in a row fell short, so the step goes on more slowly. */
+  | { type: 'slower'; index: number; speed: number }
+  /** The round worked, so the next one is faster. */
+  | { type: 'faster'; index: number; speed: number; accuracy: number }
+  /** The notes of a hidden round are shown once more (on), or are gone again. */
+  | { type: 'peek'; index: number; on: boolean }
+  | { type: 'finished' };
 
 /** Runs a lesson on a session. The app keeps calling session.advance() as usual. */
 export class LessonRunner {
@@ -90,35 +128,60 @@ export class LessonRunner {
   index = -1;
   private total = 0;
   private clean = 0;
+  private extra = 0;
+  private row = 0;
+  private short = 0;
+  private peek = false;
+  private readonly window: number;
   private off: () => void;
   private readonly emit: (e: LessonEvent) => void;
 
   constructor(session: PracticeSession, lesson: Lesson, emit: (e: LessonEvent) => void) {
-    this.session = session; this.lesson = lesson; this.emit = emit;
+    this.session = session; this.lesson = lesson; this.emit = emit; this.window = session.settings.windowMs;
     this.off = session.on(e => {
       if (this.index < 0) return;
       if (e.type === 'result') { this.total++; if (e.result.verdict !== 'missed' && !e.result.slips) this.clean++; }
+      else if (e.type === 'wrong') { if (session.settings.mode !== 'wait') this.extra++; }
       else if (e.type === 'loop' || e.type === 'ended') this.judge();
     });
   }
   start(at = 0) { this.go(at); }
-  stop() { this.off(); }
+  stop() { this.off(); this.session.update({ windowMs: this.window, leadIn: 0 }); }
+  private pace(speed: number) { const s = this.session; return pacing(s, s.settings.loop?.from ?? 0, Math.round(speed * 100) / 100, this.window); }
 
   go(i: number) {
     if (i >= this.lesson.steps.length) { this.emit({ type: 'finished' }); return; }
     this.index = i;
-    this.total = this.clean = 0;
+    this.total = this.clean = this.extra = this.row = this.short = 0; this.peek = false;
     const step = this.lesson.steps[i];
     this.session.pause();
-    this.session.update({ metronome: false, countInBeats: 0, playOther: true, ...step.settings });
+    this.session.update({ metronome: false, countInBeats: 0, playOther: true, anyKey: false, ramp: false, leadIn: 0, loopRest: 0, windowMs: this.window, ...step.settings });
+    if (step.climb) this.session.update(this.pace(step.climb.from)); else if (step.blind) this.session.update(this.pace(this.session.settings.speed));
     this.session.seek(step.settings.loop?.from ?? 0);
     this.emit({ type: 'step', index: i, step });
   }
 
   private judge() {
-    const acc = this.total ? this.clean / this.total : 1;
-    this.total = this.clean = 0;
-    const goal = this.lesson.steps[this.index].goal?.accuracy ?? 0;
-    this.emit({ type: acc >= goal ? 'passed' : 'again', index: this.index, accuracy: acc });
+    // Keys that belong nowhere count too, or hammering at everything would pass.
+    const acc = this.total ? Math.max(0, this.clean - this.extra * 0.5) / this.total : 1, step = this.lesson.steps[this.index], need = step.rounds ?? 1;
+    this.total = this.clean = this.extra = 0;
+    if (this.peek) { this.peek = false; this.emit({ type: 'peek', index: this.index, on: false }); return; }
+    if (step.climb) {
+      const now = this.session.settings.speed, { from, to } = step.climb, go = (v: number) => this.session.update(this.pace(v));
+      if (acc < (step.goal?.accuracy ?? 0.9)) { this.emit({ type: 'again', index: this.index, accuracy: acc }); if (++this.short >= 2 && now > Math.min(from, 0.1) + 0.01) { this.short = 0; go(Math.max(0.1, now - 0.1)); this.emit({ type: 'slower', index: this.index, speed: this.session.settings.speed }); } return; }
+      this.short = 0; if (now >= to - 0.001) { this.emit({ type: 'passed', index: this.index, accuracy: acc }); return; }
+      // A round without a fault may skip a stair.
+      go(Math.min(to, now + (acc >= 0.995 ? 0.2 : 0.1))); this.emit({ type: 'faster', index: this.index, speed: this.session.settings.speed, accuracy: acc }); return;
+    }
+    if (acc < (step.goal?.accuracy ?? 0)) {
+      this.row = 0; this.emit({ type: 'again', index: this.index, accuracy: acc });
+      if (step.blind) { this.peek = true; this.emit({ type: 'peek', index: this.index, on: true }); return; }
+      const s = this.session.settings.speed;
+      if (++this.short >= 3 && need > 1 && s > 0.35) { this.short = 0; const speed = Math.max(0.3, Math.round(s * 0.85 * 20) / 20); this.session.update({ speed }); this.emit({ type: 'slower', index: this.index, speed }); }
+      return;
+    }
+    this.short = 0;
+    if (++this.row < need) this.emit({ type: 'round', index: this.index, accuracy: acc, clean: this.row, need });
+    else { this.row = 0; this.emit({ type: 'passed', index: this.index, accuracy: acc }); }
   }
 }

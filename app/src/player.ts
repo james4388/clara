@@ -1,30 +1,38 @@
-import { LessonRunner, PracticeSession, ScoreKeeper, autoFinger, assignParts, autoPedal, chordName, keyAt, loopHere, loopStops, nudgeLoop, planSong, songKeys, speedCurve, suggest, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
-import type { HandChoice, Loop, LoopStep, Mode, Note, PartRole, PracticeEvent, Song, Suggestion } from '../../engine/src/index.ts';
-import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, settings, sound, themeChanged, voice } from './app.ts';
+import { LessonRunner, PracticeSession, ScoreKeeper, Take, around, autoFinger, assignParts, autoPedal, chordName, diagnose, drill, keyAt, loopHere, loopStops, nudgeLoop, planSong, songKeys, speedCurve, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
+import type { Diagnosis, DrillStep, HandChoice, Lesson, Loop, LoopStep, Mode, Note, PartRole, PracticeEvent, PracticeSettings, Song, Spot, Whole } from '../../engine/src/index.ts';
+import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, probe, settings, sound, themeChanged, voice } from './app.ts';
 import { curveView } from './curve.ts';
 import { h, icon, onShape, segmented, shape, sheetPanel, toast, toggleRow } from './dom.ts';
 import { FallView } from './fall.ts';
 import type { FallOptions } from './fall.ts';
 import { SheetView } from './sheet.ts';
-import { connectPanel, soundChoice } from './library.ts';
+import { connectPanel, forgetLevel, levelChoice, soundChoice } from './library.ts';
 import type { OpenSong } from './library.ts';
 import { loopBar, partRange, partsPanel, restChoice } from './loopbar.ts';
 import { DEVICE, native, saveFile } from './platform.ts';
-import { addPractice, carryParts, loadProgress, putSong, saveProgress } from './store.ts';
+import { reviewPanel } from './review.ts';
+import { source } from './stage.ts';
+import { addPractice, carryParts, isRecording, loadProgress, putSong, saveProgress } from './store.ts';
+import { bars as barName, drillTitle, firstPraise, heardBy, spotText, spotTitle, wholeText } from './words.ts';
 
-const SPEEDS = [0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+const SPEEDS = [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 
-export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenSong, tick: number) => void, credits?: HTMLElement): { el: HTMLElement; leave(): void } {
+export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenSong, tick: number) => void, goTo: (s: OpenSong) => void, credits?: HTMLElement): { el: HTMLElement; leave(): void } {
   let song = open.song;
   const prog = loadProgress(open.id);
-  let session = new PracticeSession(song, { mode: 'watch', windowMs: settings.windowMs, ...prog.settings, suggestedPedal: settings.pedal === 'auto', loop: null });
+  let session = new PracticeSession(song, { mode: 'watch', windowMs: settings.windowMs, ...prog.settings, suggestedPedal: settings.pedal === 'auto', loop: null }); probe.session = () => session;
   let keeper = new ScoreKeeper(session.bars, prog.bars);
+  /** What was played since the last fresh start, for the coach. */
+  let log = new Take(session, source());
+  let byTouch = false;
   let keys = songKeys(song);
   let lesson: LessonRunner | null = null;
   let shift = 0;
 
   const showPedal = () => settings.pedal === 'auto' || (settings.pedal === 'file' && song.pedalSource !== 'auto');
-  const fallOpts = (): FallOptions => ({ labels: settings.labels, keyLabels: settings.keyLabels, fingers: settings.fingers, pedal: showPedal(), range: settings.range, zoom: settings.zoom, fifths: t => keyAt(keys, t) });
+  /** During practice: the notes are hidden, or those that fall together are tied. */
+  let veil = false, ties = false;
+  const fallOpts = (): FallOptions => ({ labels: settings.labels, keyLabels: settings.keyLabels, fingers: settings.fingers, pedal: showPedal(), range: settings.range, zoom: settings.zoom, fifths: t => keyAt(keys, t), blind: veil, anchors: ties });
   const fall = new FallView(fallOpts(), palette());
   const sheet = new SheetView();
   const live = h('div.live', { 'aria-live': 'off' });
@@ -46,7 +54,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const edit = () => { stop(); goEdit({ id: open.id, song }, session.tick); };
   const backBtn = h('button.ib', { 'aria-label': 'Back to songs', 'data-back': true, onclick: () => goBack() }, icon('back'));
   const tools = [
-    h('button.ib', { 'aria-label': 'Guided practice', title: 'Guided practice', onclick: () => lessonPanel() }, icon('steps')),
+    h('button.ib', { 'aria-label': 'Coach', title: 'Coach', onclick: () => coachPanel() }, icon('coach')),
     h('button.ib', { 'aria-label': 'Bookmarks', title: 'Bookmarks', onclick: () => marksPanel() }, icon('bookmark')),
     h('button.ib', { 'aria-label': 'Edit notes', title: 'Edit notes', onclick: edit }, icon('edit')),
     h('button.ib', { 'aria-label': 'Settings', onclick: () => settingsPanel() }, icon('gear'))];
@@ -55,7 +63,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const viewBtn = h('button.tog', { type: 'button', onclick: () => { settings.view = NEXT[settings.view]; keepSettings(); applyView(); } });
   const moreBtn = h('button.ib', { 'aria-label': 'More', onclick: () => {
     const row = (name: string, ic: string, f: () => void) => h('button.ghost.wide', { onclick: () => { close(); f(); } }, icon(ic, 19), name);
-    const close = sheetPanel(song.title, [row('Guided practice', 'steps', lessonPanel), row('Bookmarks', 'bookmark', () => marksPanel()), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
+    const close = sheetPanel(song.title, [row('Coach', 'coach', coachPanel), row('Bookmarks', 'bookmark', () => marksPanel()), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
   } }, icon('more'));
   const top = h('header.bar');
 
@@ -149,16 +157,16 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   // ---- keys from piano, microphone or touch
   let slipped = false, struck = -1;
   const take = (p: number, v: number, at: number, touch = false) => {
-    if (touch) { sound.unlock(); voice.play(p, v, performance.now(), 0); }
-    slipped = false; struck = p;
-    const n = session.noteOn(p, v, at);
+    if (touch) { byTouch = true; sound.unlock(); voice.play(p, v, performance.now(), 0); }
+    slipped = false; struck = p; log.source = source(touch);
+    const n = log.noteOn(p, v, at);
     // Trills and extra notes are part of performing, so there only a real slip turns red.
     const judged = performing() ? slipped : session.playing && session.settings.mode !== 'watch' && !session.countingIn && !session.restLeft;
     fall.held.set(p, n ? (n.hand as 'R' | 'L') : judged && !chordAlready(p) ? (mic.state === 'on' && !midi.names.length && !touch ? 'free' : 'wrong') : 'free');
   };
   const chordAlready = (p: number) => { const h = fall.held.get(p); return h === 'R' || h === 'L'; };
-  const release = (p: number) => { fall.held.delete(p); };
-  input.to = { on: (p, v, t) => take(p, v, t), off: p => release(p), pedal: down => { fall.foot = { down, at: performance.now() }; } };
+  const release = (p: number, at = performance.now()) => { log.noteOff(p, at); fall.held.delete(p); };
+  input.to = { on: (p, v, t) => take(p, v, t), off: (p, t) => release(p, t), pedal: (down, t) => { log.pedal(down, t); fall.foot = { down, at: performance.now() }; } };
 
   // Touch: keys play, one finger on the notes scrubs, two zoom and slide, a tap on a still note edits it.
   interface Touch { /** Began on the keys, so it plays. */ keys: boolean; key: number | null; x: number; y: number; moved: boolean; /** Was part of a two-finger move, so it does nothing more until it is lifted. */ spent: boolean; sec: number; startY: number; at: number; played: boolean }
@@ -232,7 +240,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   function stopClock() { if (startedAt) { const ms = performance.now() - startedAt; playedMs += ms; addPractice(ms); startedAt = 0; } native('awake', { on: false }); save(); }
   function stop() { session.pause(); voice.quiet(); fall.sounding.clear(); stopClock(); showState(); }
   function seek(t: number) { away = false; voice.quiet(); fall.sounding.clear(); session.seek(t); if (!session.settings.loop && t === 0) newRun(); }
-  function newRun() { keeper = new ScoreKeeper(session.bars, prog.bars); fall.clearMarks(); sheet.clearMarks(); live.textContent = ''; }
+  function newRun() { log.clear(); keeper = new ScoreKeeper(session.bars, prog.bars); fall.clearMarks(); sheet.clearMarks(); live.textContent = ''; }
   function set(p: Parameters<PracticeSession['update']>[0]) { session.update(p); showState(); mapDirty = true; save(); }
   function setMode(m: Mode) {
     newRun(); voice.quiet(); set({ mode: m }); pedalNow();
@@ -265,12 +273,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     const seekTo = (l: Loop, loop: boolean) => { if (lesson) endLesson(); voice.quiet(); fall.sounding.clear(); session.update({ loop: loop ? l : null }); seek(l.from); newRun(); sheet.refreshLoop(); showState(); mapDirty = true; };
     partsPanel(prog.parts, song, session.bars, { now: () => session.settings.loop ?? few, looping: () => !!session.settings.loop, go: l => seekTo(l, false), loop: l => seekTo(l, true), changed: () => { save(); if (copied) carryParts(open.id, 'my-' + open.id); mapDirty = true; } });
   }
-  function practise(s: Suggestion) {
-    const mode: Mode = s.reason === 'timing' ? 'flow' : 'wait';
-    session.update({ loop: { from: session.bars[s.fromBar].start, to: session.bars[s.toBar].end }, hands: s.hands, speed: s.speed, mode, ramp: true, rampTo: Math.max(1, session.settings.rampTo) });
-    session.seek(session.bars[s.fromBar].start); newRun(); sheet.refreshLoop(); showState(); mapDirty = true; start();
-  }
-  const save = () => { prog.lastTick = session.tick; prog.practised += playedMs; playedMs = 0; const { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, loopRest, ramp, rampTo } = session.settings; prog.settings = { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, loopRest, ramp, rampTo }; saveProgress(open.id, prog); };
+  const save = () => { prog.lastTick = session.tick; prog.practised += playedMs; playedMs = 0; if (lesson) { saveProgress(open.id, prog); return; } const { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, loopRest, ramp, rampTo } = session.settings; prog.settings = { mode, hands, speed, playOther, playMine, playBacking, metronome, countInBeats, loopRest, ramp, rampTo }; saveProgress(open.id, prog); };
 
   /** When performing, the speed shown is the player's own. */
   function showSpeed() {
@@ -295,8 +298,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
 
   function load(s: Song) {
     const { settings: st } = session, tick = session.tick;
-    unwire(); known = null; song = s; open.song = s; keys = songKeys(s);
-    session = new PracticeSession(s, { ...st, loop: st.loop && st.loop.to <= s.endTick ? st.loop : null }); unwire = wire();
+    unwire(); log.stop(); known = null; song = s; open.song = s; keys = songKeys(s);
+    session = new PracticeSession(s, { ...st, loop: st.loop && st.loop.to <= s.endTick ? st.loop : null }); log = new Take(session, source(byTouch)); unwire = wire();
     keeper = new ScoreKeeper(session.bars, prog.bars);
     fall.setSong(s, session); sheet.setSong(s, session); session.seek(tick); look(); showState();
   }
@@ -348,51 +351,120 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     sheetPanel('This note', [h('p', 'Hand'), hand, h('p', 'Finger'), fingers, h('button.ghost.wide', { onclick: () => { document.querySelector('.scrim')?.remove(); goEdit({ id: open.id, song }, n.start); } }, icon('edit', 19), 'Open the full editor')], () => { fall.selected = null; });
   }
   let copied = false;
-  function persist() { if (!open.id.startsWith('my-')) { copied = true; save(); carryParts(open.id, 'my-' + open.id); } void putSong({ id: open.id.startsWith('my-') ? open.id : 'my-' + open.id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: session.endSecond, hasFingers: true }); }
+  function persist() { forgetLevel(open.id); if (!isRecording({ id: open.id, composer: song.composer })) { copied = true; save(); carryParts(open.id, 'my-' + open.id); } void putSong({ id: isRecording({ id: open.id, composer: song.composer }) ? open.id : 'my-' + open.id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: session.endSecond, hasFingers: true }); }
 
   function resultsPanel() {
     const s = session.settings, own = performing() ? speedCurve(session.trace, session.bars.map(b => ({ from: session.tempo.toSec(b.start), to: session.tempo.toSec(b.end) }))) : [];
     const known = own.filter(v => v !== null).sort((a, b) => a - b), usual = known.length ? known[known.length >> 1] : s.speed, curve = curveView(own);
     const sum = keeper.summary({ speed: performing() ? usual : s.speed, hands: s.hands, mode: s.mode, at: Date.now() });
     prog.runs.push(sum); save();
-    const tips = suggest(prog.bars, session.bars, Math.min(1.5, sum.speed));
+    const d = listen(), good = firstPraise(d);
     const before = prog.runs.slice(0, -1).filter(r => r.hands === sum.hands && r.mode === sum.mode), best = Math.max(0, ...before.map(r => r.accuracy));
     const pct = Math.round(sum.accuracy * 100);
-    const why = { missed: 'missed notes', slips: 'wrong keys first', timing: 'timing' };
-    const hands = { L: 'left hand', R: 'right hand', both: 'both hands' };
     const close = sheetPanel(sum.stars === 3 ? 'Beautiful' : sum.stars === 2 ? 'Nicely played' : sum.stars === 1 ? 'Getting there' : 'A first pass', [
       h('div.score', h('div.bigstars', ...[1, 2, 3].map(i => { const x = icon('star', 44); if (i > sum.stars) x.classList.add('off'); return x; })), h('b', `${pct}%`), h('span', best && pct > Math.round(best * 100) ? `Your best so far, up from ${Math.round(best * 100)}%` : `${sum.hit} of ${sum.total} notes`)),
       h('dl.facts', ...([['Longest streak', String(sum.bestStreak)], s.mode === 'flow' ? ['Early / late', `${sum.early} / ${sum.late}`] : ['Wrong keys', String(sum.wrong)], s.mode === 'flow' ? ['Average offset', `${Math.round(sum.meanOffMs)} ms`] : [performing() ? 'Your usual speed' : 'Speed', `${Math.round(sum.speed * 100)}%`]] as [string, string][]).flatMap(([a, b]) => [h('dt', a), h('dd', b)])),
       ...(curve ? [curve] : []),
-      tips.length ? h('h3', 'Work on these bars') : h('p', performing() ? 'No weak spots left in the notes.' : 'No weak spots left at this speed. Try it a little faster.'),
-      ...tips.map(t => h('button.tip', { onclick: () => { close(); practise(t); } }, h('span', h('b', t.fromBar === t.toBar ? `Bar ${t.fromBar + 1}` : `Bars ${t.fromBar + 1} to ${t.toBar + 1}`), h('small', `${why[t.reason]}, ${hands[t.hands]}`)), h('em', `Loop at ${Math.round(t.speed * 100)}%`))),
+      good ? h('p.praise', good) : h('i'),
+      ...advice(d, () => close(), performing() ? 'No weak spots left in the notes.' : 'No weak spots at this speed. Try it a little faster.'),
       h('div.two', h('button.ghost', { onclick: () => { close(); seek(0); } }, 'Close'), h('button.primary', { onclick: () => { close(); seek(0); newRun(); start(); } }, 'Play again')),
     ]);
   }
 
-  function lessonPanel() {
-    const plan = planSong(song, session.bars);
-    if (prog.lessonStep >= plan.steps.length) prog.lessonStep = 0;
-    const close = sheetPanel('Guided practice', [h('p', 'Learn this piece a phrase at a time: watch, each hand, both hands, then in time.'),
-      h('button.primary.wide', { onclick: () => { close(); startLesson(prog.lessonStep); } }, prog.lessonStep ? `Carry on at step ${prog.lessonStep + 1}` : 'Start'),
-      h('ol.steps', ...plan.steps.map((s, i) => h('li', { class: i < prog.lessonStep ? 'done' : i === prog.lessonStep ? 'here' : '' }, h('button', { onclick: () => { close(); startLesson(i); } }, i < prog.lessonStep ? icon('check', 18) : h('span.n', String(i + 1)), s.title))))]);
+  // ---- the coach
+  const quarter = (t: number) => t / song.ppq, ticks = (q: number) => Math.round(q * song.ppq);
+  /** What the coach made of the playing so far. It also remembers the places that need work, and lets go of those that went well. */
+  function listen(): Diagnosis {
+    const d = diagnose(log, { known: prog.spots.map(s => ({ from: ticks(s.from), to: ticks(s.to), hands: s.hands })) }), now = Date.now();
+    for (const p of d.praise) if (p.kind === 'fixed') { const a = session.bars[p.from!].start, b = session.bars[p.to!].end; prog.spots = prog.spots.filter(s => !(ticks(s.from) >= a && ticks(s.to) <= b)); }
+    for (const s of d.spots) { const old = prog.spots.find(o => ticks(o.from) <= s.to && ticks(o.to) >= s.from && (o.hands === s.hands || o.hands === 'both' || s.hands === 'both')); if (old) { if (now - old.last > 3600000) old.seen++; old.last = now; old.cause = s.cause; } else prog.spots.push({ from: quarter(s.from), to: quarter(s.to), hands: s.hands, cause: s.cause, seen: 1, last: now }); }
+    prog.spots = prog.spots.sort((a, b) => b.last - a.last).slice(0, 12); save();
+    return d;
   }
-  function startLesson(i: number) {
-    lesson?.stop(); stop();
-    const plan = planSong(song, session.bars);
+  const tip = (title: string, text: string, how: string, f: () => void, first = false) => h(first ? 'button.tip.first' : 'button.tip', { onclick: f }, h('span', h('b', title), h('small', text)), h('em', how));
+  function advice(d: Diagnosis, close: () => void, none: string): Node[] {
+    const most = d.whole.filter(w => w.kind === 'tooFast' || d.spots.length < 3).slice(0, 2), out: Node[] = [];
+    // Too fast comes before everything: at the right speed half of the rest goes away.
+    const fast = most.find(w => w.kind === 'tooFast');
+    if (fast) out.push(h('h3', 'First of all'), wholeTip(fast, close));
+    if (d.spots.length) out.push(h('h3', fast ? 'Then these places' : d.spots.length > 1 ? 'Work on these, the first one first' : 'Work on this'), ...d.spots.map((s, i) => tip(spotTitle(s), spotText(s, song) + (s.again ? ' It was here before.' : ''), 'Fix it', () => { close(); fix(s); }, i === 0 && !fast)));
+    for (const w of most) if (w !== fast) out.push(...(out.length ? [] : [h('h3', 'Work on this')]), wholeTip(w, close));
+    if (!out.length) out.push(h('p', d.heard < 4 ? 'I need to hear a little more before I can say anything useful.' : none));
+    const by = heardBy[log.source]; if (by && d.heard) out.push(h('p.note', by));
+    return out;
+  }
+  function wholeTip(w: Whole, close: () => void): Node {
+    const go = (p: Partial<PracticeSettings>) => () => { close(); if (session.settings.mode === 'watch') p = { mode: 'flow', ...p }; newRun(); set(p); seek(session.settings.loop?.from ?? 0); start(); }, s = session.settings, slow = Math.max(0.4, Math.round(s.speed * 0.8 * 20) / 20);
+    switch (w.kind) {
+      case 'tooFast': return tip('The whole piece', wholeText(w), `At ${Math.round(w.speed * 100)}%`, go({ speed: w.speed }), true);
+      case 'balance': return tip('Sound', wholeText(w), 'Play again', go({}));
+      case 'uneven': return tip('Evenness', wholeText(w), `At ${Math.round(slow * 100)}%`, go({ hands: w.hand, speed: slow, mode: 'flow', metronome: true }));
+      default: return tip('Tempo', wholeText(w), 'With click', go({ metronome: true, mode: 'flow', speed: slow }));
+    }
+  }
+  const review = () => { void reviewPanel(open, { listen: sec => { set({ mode: 'watch', loop: null }); seek(session.tempo.toTick(sec)); start(); }, practise: (piece, spot) => goTo({ ...piece, fix: spot }) }); };
+  function coachPanel() {
+    if (session.playing) stop(); if (lesson) endLesson();
+    if (isRecording({ id: open.id, composer: song.composer })) { review(); return; }
+    const d = log.empty ? null : listen(), rest = prog.spots.filter(o => !d?.spots.some(s => ticks(o.from) <= s.to && ticks(o.to) >= s.from)), plan = planSong(song, session.bars), close = sheetPanel('Coach', [
+      ...(d ? [firstPraise(d) ? h('p.praise', firstPraise(d)) : h('i'), ...advice(d, () => close(), 'Nothing stands out. Play on, or try it a little faster.')] : [h('p', rest.length ? 'Play the piece, or a part of it, and open me again. Or start with a place from last time.' : 'Play the piece, or a part of it, in any of the ways below. Then open me again, and I will tell you what to work on.')]),
+      ...(rest.length ? [h('h3', 'Still open from before'), ...rest.slice(0, 4).map(o => { const from = ticks(o.from), to = ticks(o.to), a = session.bars.findIndex(b => b.end > from + 1), z = Math.max(a, session.bars.findIndex(b => b.end > to + 1)); return a < 0 ? h('i') : tip(barName(a, z), `${o.hands === 'both' ? 'Both hands' : o.hands === 'L' ? 'Left hand' : 'Right hand'}${o.seen > 1 ? `, on ${o.seen} days` : ''}`, 'Practice', () => { close(); fix({ cause: o.cause, hands: o.hands, from, to, bar: a, lastBar: z, weight: 1, times: 1, of: 1, loop: around(session, { from, to, hands: o.hands }) }); }); })] : []),
+      h('h3', 'Learn it from the start'), h('p', 'A few bars at a time: right hand, left hand, then both. Each one starts very slowly.'),
+      h('button.ghost.wide', { onclick: () => { close(); lessonPanel(plan); } }, icon('steps', 19), prog.planDone.length ? 'Carry on learning it' : 'See the steps'),
+      h('button.wide.quiet', { onclick: () => { close(); review(); } }, 'This is a recording of me'),
+    ]);
+  }
+  /** The whole piece, a few bars at a time. */
+  function lessonPanel(plan = planSong(song, session.bars)) {
+    const at = Math.min(prog.planAt, plan.steps.length - 1), done = new Set(prog.planDone), parts = plan.parts!, here = parts.findIndex(p => at < p.to), go = (i: number) => { close(); guided(planSong(song, session.bars, { from: settings.slowest }), i); };
+    const list = h('div.plan', ...parts.map((p, k) => { const n = p.to - p.from, d = plan.steps.slice(p.from, p.to).filter((_, i) => done.has(p.from + i)).length;
+      return h('details', { open: k === here }, h('summary', h('span.tick', d === n ? icon('check', 16) : null), h('strong', p.title), h('small', d ? `${d} of ${n}` : '')), h('ol.steps', ...plan.steps.slice(p.from, p.to).map((s, i) => { const q = p.from + i; return h('li', { class: done.has(q) ? 'done' : q === at ? 'here' : '' }, h('button', { onclick: () => go(q) }, done.has(q) ? icon('check', 18) : h('span.n', String(i + 1)), short(s.title, p.title))); }))); }));
+    const close = sheetPanel('Learn it step by step', [h('p', 'Sometimes slow is fast. Take a few bars, first the right hand, then the left, then both. Clara raises the speed whenever a round is right, and hides the notes once to see if your hand has them. You can skip any step.'),
+      h('button.primary.wide', { onclick: () => go(at) }, done.size ? `Carry on: ${plan.steps[at].title.toLowerCase()}` : 'Start'),
+      h('div.row.col', h('span', 'Start each hand at'), segmented<'0.1' | '0.25' | '0.4' | '0.6'>('Start each hand at', [['0.1', '10%'], ['0.25', '25%'], ['0.4', '40%'], ['0.6', '60%']], String(settings.slowest) as '0.1', v => { settings.slowest = Number(v); keepSettings(); })), list]);
+    requestAnimationFrame(() => { const d = list.querySelector('details[open]'); if (here > 3) d?.scrollIntoView({ block: 'center' }); });
+  }
+  const short = (t: string, part: string) => { const s = t.replace(new RegExp(` to ${part.toLowerCase()}$`), '').replace(`, ${part.toLowerCase()}`, ''); return s; };
+  const guided = (plan: Lesson, i: number) => runSteps(plan, i, { at: n => { prog.planAt = n; }, passed: n => { if (!prog.planDone.includes(n)) prog.planDone.push(n); }, end: () => { prog.planAt = 0; toast('You have been through the whole plan.'); } });
+  /** Practice for one place, made from what went wrong there. */
+  function fix(s: Spot) {
+    const own = { mode: session.settings.mode === 'watch' ? 'flow' as Mode : session.settings.mode, hands: session.settings.hands, speed: session.settings.speed }, steps: DrillStep[] = drill(session, s, own.speed, settings.slowest).map(x => ({ ...x, title: drillTitle(x) }));
+    runSteps({ title: spotTitle(s), steps }, 0, { at: () => {}, end: () => {
+      prog.spots = prog.spots.filter(o => !(ticks(o.from) <= s.to && ticks(o.to) >= s.from)); save();
+      const before = session.bars[Math.max(0, s.bar - 2)].start, close = sheetPanel('It holds now', [h('p', `${barName(s.bar, s.lastBar)} came out right, slowly and then in time. The real test is in the piece, so play into it from a little before.`),
+        h('div.two', h('button.ghost', { onclick: () => { close(); set(own); seek(before); } }, 'Enough for now'), h('button.primary', { onclick: () => { close(); set({ ...own, countInBeats: own.mode === 'flow' ? 4 : 0 }); newRun(); seek(before); start(); } }, icon('play', 18), 'Play into it'))]);
+    } }, own);
+  }
+  function runSteps(plan: Lesson, i: number, o: { at(n: number): void; passed?(n: number): void; end(): void }, restore?: Partial<PracticeSettings>) {
+    const was = { mode: session.settings.mode, hands: session.settings.hands, speed: session.settings.speed, playOther: session.settings.playOther, metronome: session.settings.metronome, countInBeats: session.settings.countInBeats, loop: session.settings.loop, loopRest: session.settings.loopRest, ramp: session.settings.ramp, ...restore };
+    lesson?.stop(); stop(); wasBefore = was;
     const run = (lesson = new LessonRunner(session, plan, e => {
-      if (e.type === 'step') { prog.lessonStep = e.index; newRun(); sheet.refreshLoop(); showState(); mapDirty = true; bar(`${e.index + 1} of ${plan.steps.length}`, e.step.title, e.step.goal ? `Goal ${Math.round(e.step.goal.accuracy * 100)}%` : 'Just watch'); save(); }
-      else if (e.type === 'passed') { stop(); const next = e.index + 1; toast(plan.steps[e.index].goal ? `${Math.round(e.accuracy * 100)}%, passed` : 'Now you', 1500); setTimeout(() => { if (lesson !== run) return; run.go(next); if (next < plan.steps.length) start(); }, 900); }
-      else if (e.type === 'again') toast(`${Math.round(e.accuracy * 100)}%. Once more.`, 1800);
-      else { endLesson(); toast('You finished the whole plan.'); }
+      const need = plan.steps[Math.min(plan.steps.length - 1, Math.max(0, run?.index ?? 0))].rounds ?? 1;
+      const pct = (v: number) => `${Math.round(v * 100)}%`, rise = (v: number, to: number) => (v < to - 0.001 ? `${pct(v)}, up to ${pct(to)}` : pct(v));
+      if (e.type === 'step') {
+        o.at(e.index); newRun(); cover(!!e.step.blind, !!e.step.anchors); sheet.refreshLoop(); showState(); mapDirty = true; save();
+        bar(`${e.index + 1} of ${plan.steps.length}`, e.step.title, e.step.climb ? rise(session.settings.speed, e.step.climb.to) : need > 1 ? `0 of ${need} clean` : e.step.goal ? `Goal ${pct(e.step.goal.accuracy)}` : 'Just listen');
+        const lp = e.step.settings.loop, meets = lp && song.notes.some(n => n.hand === 'L' && n.start >= lp.from && n.start < lp.to && song.notes.some(m => m.hand === 'R' && Math.abs(m.start - n.start) <= song.ppq / 16));
+        if (e.step.anchors && meets) toast('The gold ties are where both hands come down together. Aim for those.', 3500); else if (e.step.blind) toast('Now without the notes. Your hand knows more than you think.', 3000);
+      }
+      else if (e.type === 'round') { goal(`${e.clean} of ${e.need} clean`); toast(e.need - e.clean === 1 ? 'Right. Once more like that.' : 'Right. Again.', 1200); }
+      else if (e.type === 'faster') { showState(); goal(rise(e.speed, plan.steps[e.index].climb!.to)); toast(e.accuracy >= 0.995 ? `Every note. Now ${pct(e.speed)}.` : `Good. Now ${pct(e.speed)}.`, 1300); }
+      else if (e.type === 'peek') { cover(!e.on, false); toast(e.on ? 'Look at it once more.' : 'And again without the notes.', 1800); }
+      else if (e.type === 'passed') { stop(); o.passed?.(e.index); const next = e.index + 1; toast(plan.steps[e.index].goal ? (need > 1 ? `${need} in a row` : 'That holds') : 'Now you', 1500); setTimeout(() => { if (lesson !== run) return; run.go(next); if (next < plan.steps.length) start(); }, 900); }
+      else if (e.type === 'again') { if (need > 1) goal(`0 of ${need} clean`); if (!plan.steps[e.index].blind) toast(`${pct(e.accuracy)}. Once more.`, 1800); }
+      else if (e.type === 'slower') { showState(); if (plan.steps[e.index].climb) goal(rise(e.speed, plan.steps[e.index].climb!.to)); toast(`A little slower, at ${pct(e.speed)}.`, 2200); }
+      else { endLesson(); o.end(); }
     }));
     run.start(i); start();
   }
+  function cover(hide: boolean, tie: boolean) { veil = hide; ties = tie; stage.classList.toggle('veil', hide); refreshOpts(); }
+  let wasBefore: Partial<PracticeSettings> | null = null;
+  function goal(t: string) { const g = lessonBar.querySelector('.goal'); if (g) g.textContent = t; }
   function bar(n: string, t: string, goal: string) {
     lessonBar.hidden = false;
-    lessonBar.replaceChildren(h('span.n', n), h('strong', t), h('span.goal', goal), h('button.ghost', { onclick: () => { stop(); lesson!.go(lesson!.index + 1); if (lesson) start(); } }, 'Skip'), h('button.ib', { 'aria-label': 'Leave guided practice', onclick: () => { stop(); endLesson(); } }, icon('close', 20)));
+    lessonBar.replaceChildren(h('span.n', n), h('strong', t), h('span.goal', goal), h('button.ghost', { onclick: () => { stop(); lesson!.go(lesson!.index + 1); if (lesson) start(); } }, 'Skip'), h('button.ib', { 'aria-label': 'Leave these steps', onclick: () => { stop(); endLesson(); } }, icon('close', 20)));
   }
-  function endLesson() { lesson?.stop(); lesson = null; lessonBar.hidden = true; session.update({ loop: null }); sheet.refreshLoop(); showState(); mapDirty = true; }
+  function endLesson() { lesson?.stop(); lesson = null; lessonBar.hidden = true; cover(false, false); session.update({ loop: null, anyKey: false, ...(wasBefore ?? {}) }); wasBefore = null; newRun(); sheet.refreshLoop(); showState(); mapDirty = true; }
 
   const pedalNote = () => song.pedalSource === 'auto' ? 'This song came without pedal marks, so these are a suggestion. Trust your ear over them.' : song.pedals.length ? 'These pedal marks are the song\'s own.' : song.pedalSource === 'user' ? 'You took the pedal marks out of this song.' : 'No pedal here: this piece sounds clearer without it.';
   function settingsPanel() {
@@ -426,9 +498,9 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
       toggleRow('App plays the other hand', s.playOther, v => { toldEcho = true; set({ playOther: v }); }),
       toggleRow('App also plays my notes', s.playMine, v => set({ playMine: v }), midi.playable ? `Only when songs play on this ${DEVICE}` : ''),
       song.notes.some(n => !n.hand) ? toggleRow('Backing instruments', s.playBacking, v => set({ playBacking: v })) : h('i'),
-      h('h3', 'This song'), ...parts,
+      h('h3', 'This song'), levelChoice(open.id, () => song), ...parts,
       h('button.ghost.wide', { onclick: async () => { const ok = await saveFile(`${song.title.replace(/[^\p{L}\p{N} _-]+/gu, '')}.mid`, writeMidi(song)); if (!ok) toast('Saving a file is not possible here.'); } }, icon('save', 19), 'Save as MIDI, with hands and fingers'),
-      h('p.credits', 'Piano sound: Salamander Grand Piano by Alexander Holm, CC BY 3.0. Sheet music drawn with VexFlow (MIT) and the Bravura font (OFL). The songs included are in the public domain.'), credits ?? h('i'),
+      h('p.credits', 'Piano sound: Salamander Grand Piano by Alexander Holm, CC BY 3.0. Sheet music drawn with VexFlow (MIT) and the Bravura font (OFL). The 3D hand is from the WebXR input profiles (MIT, copyright 2019 Amazon). The songs included are in the public domain.'), credits ?? h('i'),
     ]);
   }
 
@@ -439,7 +511,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     raf = requestAnimationFrame(frame);
     const now = performance.now();
     session.advance(now);
-    const left = session.restLeft; if (left || resting) { resting = left > 0; live.className = 'live'; live.textContent = left ? `Again in ${Math.ceil(left)}` : ''; }
+    const left = session.restLeft; if (left || resting) { resting = left > 0; live.className = 'live'; live.textContent = left ? `${lesson ? 'Ready in' : 'Again in'} ${Math.ceil(left)}` : ''; }
     if (performing() && now - lastSpeed > 300) { lastSpeed = now; showSpeed(); }
     if (mic.state === 'on') hearing.expect(session.playing && session.settings.mode !== 'watch' ? session.expectedSoon(session.settings.mode === 'wait' || performing() ? 0 : 0.1 + settings.windowMs / 1000).map(n => n.pitch) : []);
     if (settings.view !== 'sheet') {
@@ -463,6 +535,6 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   if (prog.lastTick > 0 && prog.lastTick < song.endTick * 0.97) session.seek(prog.lastTick);
   sound.setVolume(settings.volume);
   showDev(); showState();
-  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); if (open.play) { open.play = false; session.seek(0); start(); } });
-  return { el, leave() { stop(); alive = false; cancelAnimationFrame(raf); lesson?.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
+  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); if (open.play) { open.play = false; session.seek(0); start(); } if (open.fix) { const f = open.fix; open.fix = undefined; fix(f); } });
+  return { el, leave() { stop(); alive = false; cancelAnimationFrame(raf); lesson?.stop(); log.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
 }

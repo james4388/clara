@@ -48,8 +48,10 @@ All times you pass in are milliseconds from one clock of your choice, so tests c
 
 ## A lesson app
 
-A lesson is a list of steps, each a title, practice settings and a goal. `planSong` writes one for any song (watch, hands
-apart, together, in time, joined to the phrase before, then up to speed). A teacher's own lesson is the same shape:
+A lesson is a list of steps, each a title, practice settings and a goal. `planSong` writes one for any song: a few bars at a time,
+the right hand from 10% speed upward, once without the notes, the left hand in the same way, then both, slowly again, and joined to
+what came before. A step can `climb` in speed, be `blind` (the screen hides the notes) or show `anchors` (notes both hands strike
+together). A teacher's own lesson is the same shape:
 
 ```ts
 const lesson: Lesson = { title: 'Crossing the thumb', steps: [
@@ -63,8 +65,9 @@ runner.start();
 `suggest(score.bars, session.bars)` turns the player's own mistakes into the next thing to practise: which bars, which hand, how
 fast, and why. [examples/coach.ts](examples/coach.ts) is a complete coach with a simulated pupil in about 40 lines.
 
-What a lesson app would still need of its own: lesson content, a place to keep pupils' progress, and words or a voice. The
-engine gives it reasons and numbers, never sentences for the screen, apart from the step titles `planSong` writes.
+`Take` sits between the keys and the session and remembers what was played. `diagnose(take)` turns that into at most three places with a
+likely cause, and `drill(session, spot)` into practice steps. `review(recording, piece)` does the same for a recording, however freely it
+was played. All of them give reasons and numbers, never sentences: Clara's are in `app/src/words.ts`.
 
 ## Parts
 
@@ -79,6 +82,12 @@ engine gives it reasons and numbers, never sentences for the screen, apart from 
 | `practice.ts`, `score.ts` | The session, and what to remember about how it went. Modes: `watch`, `wait`, `flow` (in time), `perform` (the music follows the player) |
 | `follow.ts` | `Follower`: which note of the score each key belongs to and how fast the player is going, with no judgement of timing. `speedCurve` turns a performance into a speed per bar |
 | `coach.ts` | `suggest`, `phrases`, `planSong`, `LessonRunner` |
+| `take.ts`, `diagnose.ts` | What was played, and the few things worth working on, each with practice steps |
+| `review.ts` | `review`: a recording against its piece, or against itself. `findPiece`: which song is it? |
+| `touch.ts` | `judgeSound`: smooth, short, even, loud and soft, balance, pedal. Needs MIDI |
+| `lesson.ts`, `course.ts` | Lessons as data, progress over levels, short reviews after 1 to 80 days, `Ladder` to find a level |
+| `reading.ts`, `patterns.ts` | New music to read at nine levels, and scales and arpeggios with fingers |
+| `level.ts` | `songLevel`: a number from 1 to 9 for any song, from its notes |
 | `pedal.ts` | `pedalSpans` reads the marks as held stretches, `autoPedal` suggests them where a song has none (`song.pedalSource` says which), `setPedals` writes them back |
 | `edit.ts` | `Editor`: hand, finger, move, length, add, delete, quantize, pedal, with undo. Also `transpose` |
 | `record.ts`, `make.ts` | A song from live playing with its pedals (half, soft and middle too, `song.feet`), or from a line of text: `writeLine(song, 'R', 'C4/1:1 D4 E4 r F4:2')` |
@@ -97,6 +106,8 @@ Measured on music the engine was not tuned on, unless noted.
 | Notation | 70 real files with no bar that fails to add up. Fast ornaments and loosely played files are simplified |
 | Listener, told what to expect | 95% of notes and 93% of whole chords in slower concert pieces, 78 to 88% of notes in very fast ones |
 | Listener, chord with one wrong key | Accepted 12 to 21% of the time. Use MIDI where that matters |
+| Coach, one habit played in three rounds | A simulated player: the right place comes first 97 to 99% of the time, with the right cause 95 to 97% (`tools/eval-coach.ts`). From a single round 79% and 57% |
+| Song level | 16 known pieces against levels given by hand: 85% within one level, 0.7 off on average. The top of the scale rests on two pieces |
 | Listener delay | About 70 ms |
 | Follower (`perform`), keys from MIDI | 53 concert performances, 145,167 keys, free tempo: within 1.5 beats of the pianist for 97.6% of keys, and it lost its place once per 2,000 keys (54 pieces used for tuning: 98.4%). Dropped, wrong and extra keys (3% each) change nothing. After a jump to another place it needs about 12 keys to be there |
 | Follower, by microphone | Nine concert recordings, first minute of each: seven stay in place at least 95% of the time, two with long rests only about 80%. It counts 70 to 97% of the notes, so use MIDI to judge |

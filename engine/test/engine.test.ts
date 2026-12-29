@@ -192,7 +192,7 @@ test('coach finds the bad bar and the lesson runs to the end', () => {
   const r = new fb.LessonRunner(q, les, e => { log.push(e.type); if (e.type === 'passed') r.go(r.index + 1); });
   r.start(); let t = 0; const done = new Set<string>();
   q.on(e => { if (e.type === 'loop' || e.type === 'seek') done.clear(); });
-  while (!log.includes('finished') && t < 2e6) { if (!q.playing) q.play(t); t += 10; q.advance(t); if (q.playing) for (const n of q.expectedSoon(0.02)) if (!done.has(n.id + '') && q.tempo.toSec(n.start) <= q.sec + 0.005) { done.add(n.id + ''); q.noteOn(n.pitch, 80, t); } }
+  while (!log.includes('finished') && t < 2e6) { if (!q.playing) q.play(t); t += 10; q.advance(t); if (q.playing && !q.restLeft && !q.countingIn) for (const n of q.expectedSoon(0.02)) if (!done.has(n.id + '') && q.tempo.toSec(n.start) <= q.sec + 0.005) { done.add(n.id + ''); q.noteOn(n.pitch, 80, t); } }
   assert.equal(log.filter(x => x === 'passed').length, les.steps.length); assert.equal(log.at(-1), 'finished');
 });
 

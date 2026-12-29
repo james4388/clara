@@ -1,5 +1,6 @@
 /** Things every screen shares. */
 import { Listener } from '../../engine/src/index.ts';
+import type { PracticeSession } from '../../engine/src/index.ts';
 import { MidiLink, Mic, native, isNative } from './platform.ts';
 import type { KeyInput } from './platform.ts';
 import { PianoOut } from './piano.ts';
@@ -79,3 +80,6 @@ export const onTheme = (f: () => void) => { themeWatch.add(f); return () => them
 dark.addEventListener('change', () => { applyTheme(); themeWatch.forEach(f => f()); });
 new MutationObserver(() => { applyTheme(); themeWatch.forEach(f => f()); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 export const themeChanged = () => { applyTheme(); themeWatch.forEach(f => f()); };
+
+/** The session on screen, for the automated screen checks. */
+export const probe: { session: (() => PracticeSession) | null; /** Keys that would be right just now. */ listen: (() => number[]) | null } = { session: null, listen: null };

@@ -39,6 +39,8 @@ const P: Record<string, string> = {
   star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z" fill="currentColor" stroke="none"/>',
   record: '<circle cx="12" cy="12" r="6" fill="currentColor" stroke="none"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
   bookmark: '<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4.200L6 20V5a1 1 0 0 1 1-1z"/>', timer: '<circle cx="12" cy="13.500" r="7"/><path d="M12 13.500V9.500M9.500 3h5M12 3v3.500"/>',
+  coach: '<path d="M4 6.500a2.500 2.500 0 0 1 2.500-2.500h11A2.500 2.500 0 0 1 20 6.500v7a2.500 2.500 0 0 1-2.500 2.500H11l-4.500 4v-4A2.500 2.500 0 0 1 4 13.500z"/><path d="M9.500 12.500V8l5-1v4.500"/><circle cx="8.300" cy="12.500" r="1.200" fill="currentColor"/><circle cx="13.300" cy="11.500" r="1.200" fill="currentColor"/>',
+  book: '<path d="M12 6.500C10 5 7 4.500 4 4.500v13c3 0 6 .5 8 2 2-1.500 5-2 8-2v-13c-3 0-6 .5-8 2zM12 6.500v13"/>', next: '<path d="M9 5l7 7-7 7"/>',
   steps: '<path d="M4 19h5v-5h5V9h5V4"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12.5l4.500 4.500L19 7.500"/>', more: '<circle cx="5" cy="12" r="1.600" fill="currentColor"/><circle cx="12" cy="12" r="1.600" fill="currentColor"/><circle cx="19" cy="12" r="1.600" fill="currentColor"/>',
 };
 export function icon(name: string, size = 22): SVGSVGElement {

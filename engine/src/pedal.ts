@@ -171,3 +171,16 @@ export function suggestPedal(song: Song, w = pedalWeights): { from: number; to: 
   const total = out.reduce((a, s) => a + s.to - s.from, 0);
   return total < song.endTick * (free ? FREE.few : 0.12) ? [] : out;
 }
+
+const middle = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[s.length >> 1] : 0; };
+/** Presses that ran many harmonies together. `usual` presses are how this player pedals elsewhere. */
+export function blurs(feet: [number, number][], keys: { t: number; pitch: number; vel: number }[]): { from: number; to: number; changes: number }[] {
+  const usual = middle(feet.map(f => f[1] - f[0]));
+  return feet.filter(([a, b]) => b - a > Math.max(5, usual * 4)).map(([a, b]) => {
+    // Second by second: does the new second share its notes with the one before?
+    let last: Float64Array | null = null, changes = 0;
+    for (let t = a; t < b; t++) { const c = new Float64Array(12); let n = 0; for (const k of keys) if (k.t >= t && k.t < t + 1 && k.vel >= 20) { c[k.pitch % 12] += k.vel; n++; } if (n < 2) continue; if (last) { let x = 0, y = 0, z = 0; for (let i = 0; i < 12; i++) { x += c[i] * last[i]; y += c[i] ** 2; z += last[i] ** 2; } if (x / Math.sqrt(y * z) < 0.75) changes++; } last = c; }
+    return { from: a, to: b, changes };
+  }).filter(x => x.changes >= 4);
+}
+

@@ -14,6 +14,14 @@ export interface FallOptions {
   range: 'fit' | 'full';
   zoom: number;
   fifths: (tick: number) => { fifths: number; minor: boolean };
+  /** Playing from memory: the notes stay away, and so does every hint on the keys. */
+  blind?: boolean;
+  /** Tie together the notes that both hands strike at the same moment. */
+  anchors?: boolean;
+  /** No room for notes: only the keyboard. */
+  keysOnly?: boolean;
+  /** Keys to show, instead of those the song needs. */
+  reach?: [number, number];
 }
 export interface Palette { ground: string; ground2: string; line: string; bar: string; ink: string; dim: string; R: string; Rb: string; L: string; Lb: string; onNote: string; felt: string; white: string; whiteEdge: string; black: string; wrong: string; good: string; keyInk: string }
 
@@ -41,6 +49,8 @@ export class FallView {
   readonly states = new Map<number, State>();
   private flashes: { pitch: number; t: number; hand: 'R' | 'L'; kind: State }[] = [];
   selected: number | null = null;
+  /** Keys a lesson points at, with a finger or a name on them. */
+  readonly hints = new Map<number, string>();
   /** The player's own pedal, once their piano has sent one. */
   foot: { down: boolean; at: number } | null = null;
   /** Sideways zoom, 1 = the whole keyboard, and the middle of what shows, from 0 (lowest key) to 1 (highest). */
@@ -133,12 +143,13 @@ export class FallView {
   private place(): void {
     this.board = null;
     if (!this.song || !this.w) return;
-    this.gut = this.live || (this.opts.pedal && this.session.pedals.length) ? (this.w < 600 ? 26 : 40) : 0;
+    this.gut = this.opts.keysOnly ? 0 : this.live || (this.opts.pedal && this.session.pedals.length) ? (this.w < 600 ? 26 : 40) : 0;
     let lo = 21, hi = 108;
     if (this.opts.range === 'fit') {
       lo = 127; hi = 0;
       for (const n of this.song.notes) if (n.hand) { lo = Math.min(lo, n.pitch); hi = Math.max(hi, n.pitch); }
       if (this.live) [lo, hi] = this.live.reach;
+      else if (this.opts.reach) [lo, hi] = this.opts.reach;
       else if (lo > hi) { lo = 48; hi = 83; }
       // Whole octaves from C to B where possible, never less than what fills the screen with real-size keys.
       lo = Math.max(21, lo - 2); hi = Math.min(108, hi + 2);
@@ -163,7 +174,7 @@ export class FallView {
       if (isBlack(p)) { const off = { 1: -0.58, 3: -0.42, 6: -0.6, 8: -0.5, 10: -0.4 }[p % 12]!; this.keyX.set(p, { x: x + off * bw, w: bw }); }
       else { this.keyX.set(p, { x, w: ww }); x += ww; }
     }
-    this.keyH = Math.round(Math.min(this.h * 0.36, Math.max(84, Math.min(190, ww * 4.3))));
+    this.keyH = Math.round(this.opts.keysOnly ? this.h - 6 : Math.min(this.h * 0.36, Math.max(84, Math.min(190, ww * 4.3))));
   }
 
   /** Zooms and slides sideways. `at` is the point on screen that stays under the fingers, `by` how far they moved. */
@@ -236,8 +247,9 @@ export class FallView {
     this.resize();
     if (!this.w || !this.song) return;
     if (this.live) { this.drawLive(now, this.live); return; }
-    const { g, w, pal, session: s } = this;
+    const { g, w, pal, session: s, opts } = this;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (opts.keysOnly) { g.fillStyle = pal.ground; g.fillRect(0, 0, w, this.h); this.keys(now, s.sec); return; }
     const hit = this.hitY, pps = this.pps, sec = s.sec - (s.countInLeft > 0 ? s.countInLeft : 0), top = sec + hit / pps;
     this.lanes(hit);
 
@@ -262,13 +274,14 @@ export class FallView {
     // Notes.
     const mine = (n: Note) => s.settings.mode === 'watch' ? n.hand !== null && (s.settings.hands === 'both' || n.hand === s.settings.hands) : s.isMine(n);
     const from = this.first(sec - this.longest - 0.05);
-    for (const pass of [0, 1, 2]) for (let i = from; i < this.start.length && this.start[i] < top; i++) {
+    if (!opts.blind) for (const pass of [0, 1, 2]) for (let i = from; i < this.start.length && this.start[i] < top; i++) {
       const n = this.song.notes[i];
       if ((n.hand === null ? 0 : isBlack(n.pitch) ? 2 : 1) !== pass || this.end[i] < sec - 0.02) continue;
       if (n.hand === null) continue;
       this.note(n, i, sec, hit, pps, mine(n), loop ? n.start >= loop.from && n.start < loop.to : true);
     }
 
+    if (opts.anchors && !opts.blind) this.anchors(from, top, sec, hit, pps);
     if (this.gut) this.pedalLane(sec, hit, pps);
     // Glow where keys were struck.
     this.flashes = this.flashes.filter(f => now - f.t < 420);
@@ -420,7 +433,7 @@ export class FallView {
   /** Fingers to show on the keys: those of notes that sound now, and of the next few moments, the nearest one strongest. */
   private fingers(sec: number): Map<number, { note: Note; alpha: number }[]> {
     const out = new Map<number, { note: Note; alpha: number }[]>(), { opts, session: s, song } = this;
-    if (opts.fingers === 'off') return out;
+    if (opts.fingers === 'off' || opts.blind || opts.keysOnly) return out;
     const reach = sec + Math.max(0.3, s.pace), owed = new Set(s.settings.mode === 'watch' ? [] : s.expected().map(n => n.id)), mine = (n: Note) => s.settings.mode === 'watch' ? n.hand !== null && (s.settings.hands === 'both' || n.hand === s.settings.hands) : s.isMine(n);
     const loop = s.settings.loop, end = loop ? loop.to : Infinity;
     let moment = -1, at = -1;
@@ -464,7 +477,7 @@ export class FallView {
     g.drawImage(this.restBoard(), 0, top - 6, w, keyH + 6);
     // What to press next, shown on the keys.
     const next = new Map<number, Note>();
-    if (s.settings.mode !== 'watch') {
+    if (s.settings.mode !== 'watch' && !opts.blind && !opts.keysOnly) {
       const list = s.expected();
       const soon = list.length && (s.waiting || s.tempo.toSec(list[0].start) - sec < 0.9);
       if (soon) for (const n of list) next.set(n.pitch, n);
@@ -495,6 +508,27 @@ export class FallView {
       }
     }
     this.badges(sec);
+    this.marks();
+  }
+  /** A gold tie between the hands wherever they come down together. */
+  private anchors(from: number, top: number, sec: number, hit: number, pps: number): void {
+    const { g, pal, song } = this, near = song.ppq / 16; g.save(); g.strokeStyle = g.fillStyle = pal.good; g.lineWidth = 3; g.lineCap = 'round';
+    for (let i = from; i < this.start.length && this.start[i] < top;) {
+      let j = i; while (j + 1 < this.start.length && song.notes[j + 1].start - song.notes[i].start <= near) j++;
+      const at = song.notes.slice(i, j + 1).filter(n => n.hand), l = at.filter(n => n.hand === 'L').map(n => this.keyX.get(n.pitch)), r = at.filter(n => n.hand === 'R').map(n => this.keyX.get(n.pitch)), y = hit - (this.start[i] - sec) * pps;
+      if (l.length && r.length && y <= hit + 1 && y > 0) { const xs = [...l, ...r].filter(k => !!k).map(k => k!.x + k!.w / 2); if (xs.length > 1) { g.globalAlpha = 0.9; g.beginPath(); g.moveTo(Math.min(...xs), y - 2); g.lineTo(Math.max(...xs), y - 2); g.stroke(); for (const x of xs) { g.beginPath(); g.arc(x, y - 2, 5, 0, 7); g.fill(); } } }
+      i = j + 1;
+    }
+    g.restore();
+  }
+  private marks(): void {
+    const { g, pal, h, keyH } = this, top = h - keyH;
+    for (const [p, text] of this.hints) {
+      const k = this.keyX.get(p); if (!k) continue; const black = isBlack(p), r = Math.max(8, Math.min(17, k.w * (black ? 0.62 : 0.4))), cx = k.x + k.w / 2, cy = black ? top + keyH * 0.62 - r - 7 : h - r - 26;
+      if (this.held.has(p)) continue;
+      g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fillStyle = pal.good; g.fill();
+      if (text) { g.font = `800 ${Math.round(r * 1.25)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#21141a'; g.fillText(text, cx, cy + r * 0.07); }
+    }
   }
 }
 

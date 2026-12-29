@@ -41,13 +41,25 @@ export function writeLine(song: Song, hand: Hand, text: string, opts: { start?: 
   for (const tok of text.split(/\s+/).filter(x => x && x !== '|')) {
     const [body, l] = tok.split(':');
     if (l) len = l.includes('/') ? Number(l.split('/')[0]) / Number(l.split('/')[1]) : Number(l);
-    const dur = Math.round(len * song.ppq);
+    // Counted without rounding, so that sevenths and ninths still fill their beat.
+    const start = Math.round(t), dur = Math.round(t + len * song.ppq) - start;
     if (body !== 'r') for (const part of body.split('+')) {
       const [p, f] = part.split('/');
-      addNote(song, { pitch: parsePitch(p), start: t, dur: Math.max(1, Math.round(dur * (opts.gate ?? 1))), hand, vel: opts.vel, finger: f ? Number(f) : 0 });
+      addNote(song, { pitch: parsePitch(p), start, dur: Math.max(1, Math.round(dur * (opts.gate ?? 1))), hand, vel: opts.vel, finger: f ? Number(f) : 0 });
     }
-    t += dur;
+    t += len * song.ppq;
   }
   song.notes.sort(byTime);
-  return t;
+  return Math.round(t);
+}
+
+/** A stretch of a song as a song of its own, from one place to another. Notes that began earlier stay out. */
+export function cutSong(song: Song, from: number, to: number): Song {
+  const keep = <T extends { tick: number }>(l: T[]): T[] => { const before = l.filter(x => x.tick <= from).at(-1); return [...(before ? [{ ...before, tick: 0 }] : []), ...l.filter(x => x.tick > from && x.tick < to).map(x => ({ ...x, tick: x.tick - from }))]; };
+  const down = song.pedals.filter(p => p.tick <= from).at(-1)?.down;
+  return {
+    ...song, notes: song.notes.filter(n => n.start >= from && n.start < to).map(n => ({ ...n, start: n.start - from, dur: Math.min(n.dur, to - n.start) })),
+    tempos: keep(song.tempos), meters: keep(song.meters), keys: keep(song.keys), markers: [], feet: undefined, endTick: to - from,
+    pedals: [...(down ? [{ tick: 0, down: true, part: 0 }] : []), ...song.pedals.filter(p => p.tick > from && p.tick < to).map(p => ({ ...p, tick: p.tick - from }))],
+  };
 }

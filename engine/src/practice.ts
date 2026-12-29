@@ -40,6 +40,8 @@ export interface PracticeSettings {
   countInBeats: number;
   /** Seconds of quiet between one round of a loop and the next, 0 for none. The count-in comes after it. */
   loopRest: number;
+  /** Seconds of quiet before the music starts, when there is no count-in. */
+  leadIn: number;
   /** Raise the speed after each clean loop until `rampTo`. */
   ramp: boolean;
   rampStep: number;
@@ -48,11 +50,13 @@ export interface PracticeSettings {
   windowMs: number;
   /** Let notes ring with a pedal that was suggested, not only with one the song came with. */
   suggestedPedal: boolean;
+  /** Any key counts for the note that is due: for tapping a rhythm. */
+  anyKey: boolean;
 }
 
 export const defaultSettings: PracticeSettings = {
   mode: 'watch', hands: 'both', speed: 1, loop: null, playOther: true, playMine: false, playBacking: true,
-  metronome: false, countInBeats: 0, loopRest: 0, ramp: false, rampStep: 0.05, rampTo: 1, windowMs: 180, suggestedPedal: true,
+  metronome: false, countInBeats: 0, loopRest: 0, leadIn: 0, ramp: false, rampStep: 0.05, rampTo: 1, windowMs: 180, suggestedPedal: true, anyKey: false,
 };
 
 export type Verdict = 'good' | 'early' | 'late' | 'missed';
@@ -196,6 +200,7 @@ export class PracticeSession {
     this.anchor = { sec: this.pos, t: now };
     if (this.trace.length) this.trace.push({ sec: -1, t: now });
     if (this.settings.countInBeats > 0 && this.settings.mode !== 'perform') this.startCountIn(now);
+    else if (this.settings.leadIn > 0 && this.settings.mode === 'flow') { this.rest = this.settings.leadIn; this.emit({ type: 'rest', seconds: this.rest }); }
   }
   pause(): void { this.playing = false; this.countIn = this.rest = 0; }
 
@@ -481,10 +486,14 @@ export class PracticeSession {
    */
   noteOn(pitch: number, _vel: number, at: number): Note | null {
     const { mode, speed } = this.settings;
-    if (!this.playing || mode === 'watch' || this.countIn > 0) return null;
-    if (this.rest > 0 && !this.comeIn(pitch)) return null;
+    if (!this.playing || mode === 'watch') return null;
+    // In time, the first note may come a little before the count or the wait is over, like any other note.
+    const ahead = mode === 'flow' ? (this.countIn > 0 ? this.countIn : this.rest * speed) : 0;
+    if (ahead > (this.settings.windowMs / 1000) * speed || (this.countIn > 0 && !ahead)) return null;
+    if (!ahead && this.rest > 0 && !this.comeIn(pitch)) return null;
     if (this.follower) return this.follow(pitch, at);
-    const sec = this.pos - ((this.last - at) / 1000) * speed;
+    const sec = this.pos - ahead - ((this.last - at) / 1000) * speed;
+    if (this.settings.anyKey) return this.tap(sec, at, ahead);
     if (mode === 'wait') {
       const s = this.steps[this.stepAt];
       if (!s) return null;
@@ -513,6 +522,7 @@ export class PracticeSession {
       const n = s.notes.find(x => x.pitch === pitch && !s.got.has(x.id));
       if (n && (!best || Math.abs(s.sec - sec) < Math.abs(best.s.sec - sec))) best = { s, n };
     }
+    if (!best && ahead) return null;
     if (!best) { this.emit({ type: 'wrong', pitch, tick: this.tempo.toTick(sec) }); return null; }
     best.s.got.set(best.n.id, at);
     const d = ((sec - best.s.sec) * 1000) / speed;
@@ -520,6 +530,20 @@ export class PracticeSession {
     this.result({ note: best.n, verdict: d < -tight ? 'early' : d > tight ? 'late' : 'good', deltaMs: d, slips: 0 });
     while (this.stepAt < this.steps.length && this.steps[this.stepAt].got.size === this.steps[this.stepAt].notes.length) { this.steps[this.stepAt].done = true; this.stepAt++; }
     return best.n;
+  }
+
+  /** A rhythm is tapped: the nearest beat that is due takes the key, whatever its pitch. */
+  private tap(sec: number, at: number, ahead = 0): Note | null {
+    const { mode, speed, windowMs } = this.settings, w = (windowMs / 1000) * speed;
+    let s: Step | undefined;
+    if (mode === 'wait') { s = this.steps[this.stepAt]; if (s && !this.waiting && s.sec - sec > 0.35 * speed) s = undefined; }
+    else for (let i = this.stepAt; i < this.steps.length && this.steps[i].sec <= sec + w; i++) { const x = this.steps[i]; if (!x.got.size && x.sec >= sec - w && (!s || Math.abs(x.sec - sec) < Math.abs(s.sec - sec))) s = x; }
+    if (!s) { if (mode === 'flow' && !ahead) this.emit({ type: 'wrong', pitch: -1, tick: this.tempo.toTick(sec) }); return null; }
+    const d = mode === 'flow' ? ((sec - s.sec) * 1000) / speed : 0, tight = windowMs * 0.45;
+    for (const n of s.notes) { s.got.set(n.id, at); this.result({ note: n, verdict: d < -tight ? 'early' : d > tight ? 'late' : 'good', deltaMs: d, slips: 0 }); }
+    while (this.stepAt < this.steps.length && this.steps[this.stepAt].got.size === this.steps[this.stepAt].notes.length) { this.steps[this.stepAt].done = true; this.stepAt++; }
+    if (this.waiting) { this.waiting = false; this.last = Math.max(this.last, at); this.emit({ type: 'resumed' }); }
+    return s.notes[0];
   }
 
   /** Was this pitch part of the step just finished? Then a double strike is not a mistake. */
