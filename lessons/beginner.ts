@@ -20,6 +20,8 @@ export const BEGINNER: LessonData[] = [
     { do: 'tell', title: 'Five keys, five fingers', text: 'Put your right thumb on middle C, the C nearest the middle of the piano. Let one finger rest on each key next to it, up to G.', picture: { keys: ['c4/1', 'd4/2', 'e4/3', 'f4/4', 'g4/5'] } },
     { do: 'play', tune: 'five', how: 'wait', names: true, text: 'Clara waits for every note, so take your time.' },
     { do: 'tell', title: 'The shape of the hand', text: 'Let your arm hang down and look at your hand. Bring that same round shape to the keys. Tap the others to see what often goes wrong, and turn the picture with a finger.', picture: { hand: 'shapes' } },
+    { do: 'tell', title: 'How to press a key', text: 'Watch the hand come down, press and let go. Then try it on any key, along with the picture.', picture: { moves: ['sit', 'press'] } },
+    { do: 'tell', title: 'Five fingers in turn', text: 'Every finger plays, and the others wait. Tap the button to see it slower.', picture: { moves: ['five'] } },
     { do: 'check', title: 'A look at your hand', items: ['Your fingers are curved, as if you held a small ball', 'You play on the side tip of the thumb, not its whole length', 'Your wrist is level with your hand, not hanging down', 'Fingers that are not playing stay close to their keys'] },
     { do: 'tell', title: 'Sometimes slow is fast', text: 'Every piece in Clara is learned the same way. Take a few bars. Play them so slowly that nothing goes wrong, then a little faster each time. One hand first, then the other, then both. It feels slow, and it is the quickest way there.' },
     { do: 'learn', tune: 'walk', last: 'notes' },
@@ -95,7 +97,7 @@ export const BEGINNER: LessonData[] = [
     drone: { bpm: 72, right: 'e4/3:1 f4/4 g4/5 e4/3 | d4/2 e4/3 f4/4 d4/2 | c4/1:4', left: 'c3/5:4 | g3/1:4 | c3/5:4' },
     lake: { title: 'Still water', by: 'Clara', bpm: 80, right: 'g4/5:1 e4/3 e4:2 | f4/4:1 d4/2 d4:2 | c4/1:1 d4/2 e4/3 f4/4 | g4/5:2 g4 | g4/5:1 e4/3 e4:2 | f4/4:1 d4/2 d4:2 | c4/1:1 e4/3 g4/5 e4/3 | c4/1:4', left: 'c3/5:4 | g3/1 | c3/5:2 f3/2 | e3/3:4 | c3/5:4 | g3/1 | c3/5:2 g3/1 | c3/5:4' },
   }, steps: [
-    { do: 'tell', title: 'The trick', text: 'Press the long note, then forget about that hand. The finger stays down by its own weight while the other hand plays.' },
+    { do: 'tell', title: 'The trick', text: 'Press the long note, then forget about that hand. The finger stays down by its own weight while the other hand plays.', picture: { moves: ['hold'] } },
     { do: 'play', tune: 'drone', how: 'wait', names: true },
     { do: 'learn', tune: 'lake', last: 'both' },
     { do: 'check', items: ['The holding hand stayed soft, not pressed', 'I heard both notes start exactly together'] },
@@ -113,9 +115,9 @@ export const BEGINNER: LessonData[] = [
     join: { bpm: 72, right: 'c4/1:1 d4/2 e4/3 f4/4 | g4/5 f4/4 e4/3 d4/2 | e4/3 f4/4 g4/5 e4/3 | c4/1:4' },
     hop: { bpm: 84, right: 'c4/1:1 e4/3 g4/5 e4/3 | f4/4 d4/2 g4/5:2 | c4/1:1 e4/3 g4/5 e4/3 | d4/2 d4 c4/1:2' },
   }, steps: [
-    { do: 'tell', title: 'Smooth, or legato', text: 'Let go of a key only when the next one goes down, like walking: one foot is always on the ground. There is no gap and no blur.' },
+    { do: 'tell', title: 'Smooth, or legato', text: 'Let go of a key only when the next one goes down, like walking: one foot is always on the ground. There is no gap and no blur.', picture: { moves: ['smooth'] } },
     { do: 'watch', tune: 'join' }, { do: 'play', tune: 'join', how: 'flow', speed: 0.9, sound: { kind: 'smooth' }, click: true },
-    { do: 'tell', title: 'Short, or staccato', text: 'Touch the key and leave at once, as if it were warm. The hand stays loose and close to the keys.' },
+    { do: 'tell', title: 'Short, or staccato', text: 'Touch the key and leave at once, as if it were warm. The hand stays loose and close to the keys.', picture: { moves: ['short'] } },
     { do: 'play', tune: 'hop', how: 'flow', speed: 0.9, sound: { kind: 'short' }, click: true },
   ] },
   { id: '2-ode', level: 2, strand: 'play', title: 'Ode to Joy', goal: 'Play a famous tune with both hands', minutes: 8, tunes: {
@@ -148,6 +150,7 @@ export const BEGINNER: LessonData[] = [
     right: scale('C', { bpm: 66, hands: 'R', value: 1 }), left: scale('C', { bpm: 66, hands: 'L', value: 1 }),
   }, steps: [
     { do: 'tell', title: 'More keys than fingers', text: 'Eight notes, five fingers. So after finger 3 the thumb slips under the hand to the next key, and the hand follows.', picture: { keys: ['c4/1', 'd4/2', 'e4/3', 'f4/1', 'g4/2', 'a4/3', 'b4/4', 'c5/5'] } },
+    { do: 'tell', title: 'Watch the thumb', text: 'It sets off early, so it never has to hurry.', picture: { moves: ['under', 'over'] } },
     { do: 'play', tune: 'turn', how: 'wait' },
     { do: 'check', title: 'Watch the turn', items: ['The thumb started moving under as soon as it had played', 'My elbow did not swing out', 'My wrist stayed level through the turn'] },
     { do: 'learn', tune: 'right', last: 'notes' },
@@ -162,6 +165,7 @@ export const BEGINNER: LessonData[] = [
     all: { bpm: 66, left: 'c3/5+e3/3+g3/1:4 | c3/5+f3/2+a3/1:4 | b2/5+f3/2+g3/1:4 | c3/5+e3/3+g3/1:4' },
   }, steps: [
     { do: 'tell', title: 'A chord is a stack of skips', text: 'C, E and G together make the chord of C. Press all three at once, with the weight of your arm and not the strength of your fingers.', picture: { keys: ['c3/5', 'e3/3', 'g3/1'], staff: ['c3+e3+g3'] } },
+    { do: 'tell', title: 'How a chord falls in', text: 'The arm does it. The fingers only hold the shape.', picture: { moves: ['chord'] } },
     { do: 'play', tune: 'c', how: 'wait' },
     { do: 'tell', title: 'C to F: one finger stays', text: 'Keep the little finger on C. Only the two upper notes move up. Whatever two chords share, you leave in place.', picture: { keys: ['c3/5', 'f3/2', 'a3/1'] } },
     { do: 'play', tune: 'cf', how: 'wait' },
@@ -189,7 +193,7 @@ export const BEGINNER: LessonData[] = [
   { id: '3-loud', level: 3, strand: 'sound', title: 'Loud and soft', goal: 'Change the colour, not the speed', minutes: 5, tunes: {
     call: { title: 'Call and echo', by: 'Clara', bpm: 80, right: 'c4/1:1 e4/3 g4/5 e4/3 | f4/4 d4/2 e4/3:2 | c4/1:1 e4/3 g4/5 e4/3 | f4/4 d4/2 e4/3:2 | g4/5:1 f4/4 e4/3 d4/2 | e4/3 d4/2 c4/1:2 | g4/5:1 f4/4 e4/3 d4/2 | e4/3 d4/2 c4/1:2' },
   }, steps: [
-    { do: 'tell', title: 'Speed makes it loud', text: 'A key that goes down fast is loud, and one that goes down slowly is soft. For loud notes let the arm drop in. For soft ones stay close and press slowly.' },
+    { do: 'tell', title: 'Speed makes it loud', text: 'A key that goes down fast is loud, and one that goes down slowly is soft. For loud notes let the arm drop in. For soft ones stay close and press slowly.', picture: { moves: ['loud'] } },
     { do: 'watch', tune: 'call', text: 'Play bars 1 and 2 loud, then 3 and 4 as a soft echo. The same again for the last four.' },
     { do: 'play', tune: 'call', how: 'wait', names: true },
     { do: 'play', tune: 'call', how: 'flow', speed: 0.9, click: true, see: 'both', sound: { kind: 'contrast', loud: [[0, 8], [16, 24]], soft: [[8, 16], [24, 32]] }, text: 'Bars 1 and 2 loud, 3 and 4 soft. Then 5 and 6 loud, 7 and 8 soft.' },

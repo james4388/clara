@@ -15,6 +15,8 @@ export type Strand = 'play' | 'read' | 'rhythm' | 'sound';
 export const STRANDS: Strand[] = ['play', 'read', 'rhythm', 'sound'];
 /** What is on screen while playing: falling notes, both, only the sheet, or nothing at all. */
 export type See = 'notes' | 'both' | 'sheet' | 'nothing';
+/** Movements that an app can show with a moving hand. */
+export type MoveName = 'sit' | 'press' | 'five' | 'smooth' | 'short' | 'loud' | 'under' | 'over' | 'shift' | 'chord' | 'rock' | 'hold' | 'arp' | 'chromatic' | 'octave' | 'bounce' | 'trill' | 'repeat' | 'tremolo' | 'jump' | 'top' | 'thirds';
 export interface Picture {
   /** Keys to point at, by name, with a finger if wanted: "c4/1". */
   keys?: string[];
@@ -22,6 +24,8 @@ export interface Picture {
   staff?: string[];
   /** The number of each finger. */
   fingers?: boolean; /** The hand on the keys: its good shape and the common slips, or one of them. */ hand?: 'shapes' | 'good' | 'flat' | 'caved' | 'low' | 'high';
+  /** The hand in motion, one or more movements to choose from. */
+  moves?: MoveName[];
 }
 export type Step =
   | { do: 'tell'; title?: string; text: string; picture?: Picture }

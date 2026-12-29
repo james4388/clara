@@ -2,9 +2,11 @@
 import { COURSE } from '../../lessons/index.ts';
 import { LEVEL_CHECK, STARTS } from '../../lessons/check.ts';
 import { Ladder, STRANDS, buildTune, doneOn, dueLessons, makeReading, songTimes, upNext } from '../../engine/src/index.ts';
-import type { LessonData, Song } from '../../engine/src/index.ts';
+import type { LessonData, MoveName, Song } from '../../engine/src/index.ts';
 import { mic, midi } from './app.ts';
-import { h, icon } from './dom.ts';
+import { h, icon, sheetPanel } from './dom.ts';
+import { moveCard } from './handcard.ts';
+import { MOVES } from './moves.ts';
 import { connectPanel, levelOf } from './library.ts';
 import { BUILT_INS } from './songs.ts';
 import { Stage } from './stage.ts';
@@ -44,7 +46,7 @@ export function courseView(door: CourseDoor): { el: HTMLElement; leave(): void }
   })]));
   const el = h('main.library.course',
     h('header.lib', h('div.chead', h('button.ib', { 'aria-label': 'Back to songs', 'data-back': true, onclick: () => door.back() }, icon('back')), h('h1', 'Lessons'))),
-    h('div.libacts', h('button.primary', { type: 'button', onclick: door.check }, s.checked ? 'Check my level again' : 'Find my level')),
+    h('div.libacts', h('button.primary', { type: 'button', onclick: door.check }, s.checked ? 'Check my level again' : 'Find my level'), h('button.ghost', { type: 'button', onclick: () => { sheetPanel('Watch the hand', [moveCard(Object.keys(MOVES) as MoveName[])]); } }, 'Watch the hand')),
     known.length ? h('dl.facts.where', ...known.flatMap(x => [h('dt', STRAND[x]), h('dd', `Level ${s.levels[x]}`)])) : null,
     list, h('p.note', 'Nothing is locked, so open whatever you like. Clara cannot see your hands. For posture and tension, a teacher is still the best judge.'));
   return { el, leave() {} };

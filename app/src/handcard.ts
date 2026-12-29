@@ -1,11 +1,19 @@
 /** The hand in a lesson: how to hold it beside what often goes wrong, or its fingers with their numbers. */
 import { h } from './dom.ts';
+import type { MoveName } from '../../engine/src/index.ts';
 import { HandView } from './hand3d.ts';
+import { handMovie } from './handmovie.ts';
+import { MOVES } from './moves.ts';
 import { GOOD, POSES } from './poses.ts';
 
 let view: HandView | null = null;
 /** One view for the whole app, since a page may only have a few of them. Null where the device cannot draw it. */
 const get = (): HandView | null => { try { view ??= new HandView(); } catch { return null; } return view.works ? view : null; };
+
+/** The hand in motion. Where it cannot be drawn, the words that go with it. */
+export function moveCard(names: MoveName[]): HTMLElement {
+  const v = get(); return v ? handMovie(v, names) : h('div.handcard', ...names.map(n => h('p', h('b', MOVES[n].title), ' ', MOVES[n].says.map(s => s[1]).join(' '))));
+}
 
 export function handCard(kind: 'shapes' | 'numbers' | keyof typeof POSES): HTMLElement | null {
   const v = get(); if (!v) return kind === 'numbers' ? null : h('div.handcard', ...(kind === 'shapes' ? Object.values(POSES) : [POSES[kind]]).map(p => h('p', h('b', p.title), ' ', p.text)));

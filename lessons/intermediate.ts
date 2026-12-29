@@ -17,7 +17,7 @@ export const INTERMEDIATE: LessonData[] = [
     f: scale('F', { bpm: 72, hands: 'R', octaves: 2 }), fl: scale('F', { bpm: 72, hands: 'L', octaves: 2 }),
     c: scale('C', { bpm: 66, contrary: true }),
   }, steps: [
-    { do: 'tell', title: 'Think in two groups', text: 'A scale is a group of three notes and a group of four, over and over. The thumb begins each group. Get the thumbs ready early and the rest follows.' },
+    { do: 'tell', title: 'Think in two groups', text: 'A scale is a group of three notes and a group of four, over and over. The thumb begins each group. Get the thumbs ready early and the rest follows.', picture: { moves: ['under', 'over'] } },
     { do: 'play', tune: 'g', how: 'wait' }, { do: 'play', tune: 'gl', how: 'wait' },
     { do: 'tell', title: 'F is the odd one in the right hand', text: 'B flat is a black key, and the thumb stays off black keys here. So the right hand starts with 1 2 3 4, and the thumb lands on C.', picture: { keys: ['f4/1', 'g4/2', 'a4/3', 'bb4/4', 'c5/1', 'd5/2', 'e5/3', 'f5/4'] } },
     { do: 'play', tune: 'f', how: 'wait' }, { do: 'play', tune: 'fl', how: 'wait' },
@@ -28,7 +28,7 @@ export const INTERMEDIATE: LessonData[] = [
     roll: { bpm: 66, left: 'c3/5:1/2 g3/1 e3/3 g3/1 c3/5 g3/1 e3/3 g3/1 | c3/5 a3/1 f3/2 a3/1 c3/5 a3/1 f3/2 a3/1 | b2/5 g3/1 f3/2 g3/1 b2/5 g3/1 f3/2 g3/1 | c3/5 g3/1 e3/3 g3/1 c3/5:2' },
     music: { title: 'Music box', by: 'Clara', bpm: 76, right: 'e5/3:2 g5/5:1 e5/3 | f5/4:2 d5/2 | d5/2:1 e5/3 f5/4 d5/2 | e5/3:4 | e5/3:2 g5/5:1 e5/3 | f5/4:2 d5/2 | b4/1:1 d5/2 g5/5 f5/4 | e5/3:2 c5/1', left: 'c3/5:1/2 g3/1 e3/3 g3/1 c3 g3 e3 g3 | b2/5 g3/1 f3/2 g3/1 b2 g3 f3 g3 | b2/5 g3/1 f3/2 g3/1 b2 g3 f3 g3 | c3/5 g3/1 e3/3 g3/1 c3 g3 e3 g3 | c3/5 g3/1 e3/3 g3/1 c3 g3 e3 g3 | c3/5 a3/1 f3/2 a3/1 c3 a3 f3 a3 | b2/5 g3/1 f3/2 g3/1 b2 g3 f3 g3 | c3/5 g3/1 e3/3 g3/1 c3/5:2' },
   }, steps: [
-    { do: 'tell', title: 'The same chords, one note at a time', text: 'Low, high, middle, high. Mozart used this all the time. Let the forearm rock gently from side to side, so that the fingers need not work so hard.' },
+    { do: 'tell', title: 'The same chords, one note at a time', text: 'Low, high, middle, high. Mozart used this all the time. Let the forearm rock gently from side to side, so that the fingers need not work so hard.', picture: { moves: ['rock'] } },
     { do: 'learn', tune: 'roll', last: 'notes' },
     { do: 'learn', tune: 'music', last: 'both' },
   ] },
@@ -99,7 +99,7 @@ export const INTERMEDIATE: LessonData[] = [
   { id: '5-arp', level: 5, strand: 'play', title: 'Arpeggios', goal: 'Roll chords over two octaves', minutes: 6, tunes: {
     one: arpeggio('C', { bpm: 60, octaves: 1 }), c: arpeggio('C', { bpm: 60, octaves: 2 }), g: arpeggio('G', { bpm: 60, octaves: 2, from: 55 }), am: arpeggio('A', { bpm: 60, octaves: 2, minor: 'harmonic', from: 57 }),
   }, steps: [
-    { do: 'tell', title: 'A chord on a long walk', text: 'The thumb has further to go here. Do not twist to reach it. Let the arm carry the hand along, and the thumb arrives by itself.' },
+    { do: 'tell', title: 'A chord on a long walk', text: 'The thumb has further to go here. Do not twist to reach it. Let the arm carry the hand along, and the thumb arrives by itself.', picture: { moves: ['arp'] } },
     { do: 'learn', tune: 'one', last: 'notes' }, { do: 'learn', tune: 'c', last: 'nothing' },
     { do: 'play', tune: 'g', how: 'wait' }, { do: 'play', tune: 'am', how: 'wait' },
     { do: 'check', items: ['My wrist moved sideways with the notes', 'My elbow stayed loose', 'I did not reach for the thumb note, I moved to it'] },
@@ -124,7 +124,7 @@ export const INTERMEDIATE: LessonData[] = [
     wheel: { title: 'Spinning wheel', by: 'Clara', bpm: 60, right: 'c5/1:1/4 d5/2 e5/3 f5/4 g5/5 f5/4 e5/3 d5/2 c5/1 e5/3 d5/2 f5/4 e5/3 g5/5 f5/4 d5/2 | c5/1 e5/2 f5/3 g5/4 a5/5 g5/4 f5/3 e5/2 f5/4 e5/3 d5/2 c5/1 d5/2 e5/3 f5/4 d5/2 | b4/1 d5/2 e5/3 f5/4 g5/5 f5/4 e5/3 d5/2 e5/4 d5/3 c5/2 b4/1 c5/2 d5/3 b4/1 d5/3 | c5/1 d5/2 e5/3 f5/4 g5/5 e5/3 d5/2 b4/1 c5/2:2', left: 'c3/5+g3/1:2 c3/5+e3/3 | f2/5+c3/1:2 f2/5+a2/3 | g2/5+d3/1:2 g2/5+b2/3 | c3/5+g3/1:2 c3/5+e3/3' },
     d: scale('D', { bpm: 52, octaves: 2, value: 0.25 }),
   }, steps: [
-    { do: 'tell', title: 'Even first, fast later', text: 'Bumps come from fingers that hit too hard, often the thumb. Play lightly, and listen for a string of equal pearls.' },
+    { do: 'tell', title: 'Even first, fast later', text: 'Bumps come from fingers that hit too hard, often the thumb. Play lightly, and listen for a string of equal pearls.', picture: { moves: ['shift'] } },
     { do: 'learn', tune: 'wheel', last: 'both', speed: 0.7, sound: { kind: 'even', hand: 'R' } },
     { do: 'play', tune: 'd', how: 'wait' }, { do: 'play', tune: 'd', how: 'flow', speed: 0.7, click: true }, { do: 'play', tune: 'd', how: 'flow', speed: 1, click: true, see: 'nothing', sound: { kind: 'even' } },
   ] },
@@ -132,6 +132,7 @@ export const INTERMEDIATE: LessonData[] = [
     r: chromatic('c4', { bpm: 63, hands: 'R', octaves: 1 }), l: chromatic('c3', { bpm: 63, hands: 'L', octaves: 1 }), both: chromatic('c4', { bpm: 72, hands: 'both', octaves: 2 }),
   }, steps: [
     { do: 'tell', title: 'Three on black, thumb on white', text: 'Finger 3 takes every black key and the thumb the white ones between. Where two white keys meet, finger 2 helps out.', picture: { keys: ['c4/2', 'c#4/3', 'd4/1', 'd#4/3', 'e4/1', 'f4/2', 'f#4/3', 'g4/1'] } },
+    { do: 'tell', title: 'Watch where the hand sits', text: 'Close to the black keys, with small movements.', picture: { moves: ['chromatic'] } },
     { do: 'play', tune: 'r', how: 'wait' }, { do: 'play', tune: 'l', how: 'wait' }, { do: 'learn', tune: 'both', last: 'nothing', quick: true, sound: { kind: 'even' } },
   ] },
   { id: '6-swell', level: 6, strand: 'sound', title: 'Grow and fade', goal: 'Shape a phrase like a breath', minutes: 6, tunes: {
@@ -149,7 +150,7 @@ export const INTERMEDIATE: LessonData[] = [
     hold: { bpm: 60, right: 'c4/1+e4/3:1 c4+f4/4 c4+g4/5 c4+f4/4 | c4/1+e4/3:2 b3/1+d4/2 | c4/1+e4/3:4' },
     duet: { title: 'Two sisters', by: 'Clara', bpm: 66, key: 1, right: 'b4/3+d5/5:1 a4/2+c5/4 g4/1+b4/3 a4/2+c5/4 | f#4/1+a4/3:2 g4/2+b4/4 | e4/1+c5/5:1 e4+b4/4 d4/1+a4/4 d4+b4/5 | g4/2+b4/4:2 f#4/1+a4/3 | b4/3+d5/5:1 a4/2+c5/4 g4/1+b4/3 a4/2+c5/4 | f#4/1+a4/3:2 g4/2+b4/4 | e4/1+c5/5:1 d4/1+b4/4 c4/1+a4/4 f#4/2+a4/4 | g4/3:4', left: 'g2/5:2 d3/1 | d3/1:2 g2/5 | c3/2:2 d3/1 | d3/1:4 | g2/5:2 d3/1 | d3/1:2 g2/5 | c3/2:2 d3/1 | g2/5+d3/1:4' },
   }, steps: [
-    { do: 'tell', title: 'Think of two singers', text: 'Give the top singer more weight by leaning your hand slightly towards the little finger. The lower one just follows.' },
+    { do: 'tell', title: 'Think of two singers', text: 'Give the top singer more weight by leaning your hand slightly towards the little finger. The lower one just follows.', picture: { moves: ['hold'] } },
     { do: 'play', tune: 'hold', how: 'wait' }, { do: 'learn', tune: 'duet', last: 'both', sound: { kind: 'top', hand: 'R' } },
   ] },
   { id: '6-moon', level: 6, strand: 'sound', title: 'Moonlight', goal: 'A soft carpet of sound', minutes: 9, tunes: {

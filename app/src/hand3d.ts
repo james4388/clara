@@ -35,14 +35,15 @@ const mm = (a: M, b: M): M => { const c = (i: number): V => [b[0][i], b[1][i], b
 const RAD = Math.PI / 180;
 
 const bytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-interface Mesh { n: number; at: Float32Array; normal: Float32Array; joint: Uint8Array; weight: Float32Array; index: Uint16Array; nail: Float32Array; tipOf: Int8Array; pos: V[]; x: V[]; y: V[]; z: V[] }
-let mesh: Mesh | null = null;
+interface Mesh { n: number; tips: number[][]; at: Float32Array; normal: Float32Array; joint: Uint8Array; weight: Float32Array; index: Uint16Array; nail: Float32Array; tipOf: Int8Array; pos: V[]; x: V[]; y: V[]; z: V[] }
+const meshes = new Map<number, Mesh>();
 /** Joints: 0 wrist, 1 to 4 thumb, then five for each finger. The first of each finger's five stays with the palm. */
 const FIRST = [1, 6, 11, 16, 21];
-function load(): Mesh {
-  if (mesh) return mesh;
-  const at = Float32Array.from(new Int16Array(bytes(HAND.at).buffer), v => v * HAND.scale), n = at.length / 3, normal = Float32Array.from(new Int8Array(bytes(HAND.normal).buffer), v => v / 127), joint = bytes(HAND.joint), weight = Float32Array.from(bytes(HAND.weight), v => v / 255), index = new Uint16Array(bytes(HAND.index).buffer);
-  const r = HAND.rest, pos = r.map(v => v.slice(0, 3) as V), x = r.map(v => v.slice(3, 6) as V), y = r.map(v => v.slice(6, 9) as V), z = r.map(v => v.slice(9, 12) as V);
+/** `size` 1 is the hand as it was made. A little larger reaches an octave with ease. */
+function load(size = 1): Mesh {
+  const old = meshes.get(size); if (old) return old;
+  const at = Float32Array.from(new Int16Array(bytes(HAND.at).buffer), v => v * HAND.scale * size), n = at.length / 3, normal = Float32Array.from(new Int8Array(bytes(HAND.normal).buffer), v => v / 127), joint = bytes(HAND.joint), weight = Float32Array.from(bytes(HAND.weight), v => v / 255), index = new Uint16Array(bytes(HAND.index).buffer);
+  const r = HAND.rest, pos = r.map(v => mul(v.slice(0, 3) as V, size)), x = r.map(v => v.slice(3, 6) as V), y = r.map(v => v.slice(6, 9) as V), z = r.map(v => v.slice(9, 12) as V);
   // Where the nails are: seen from the last joint, on its upper side, near the tip.
   const nail = new Float32Array(n * 3).fill(9), tipOf = new Int8Array(n).fill(-1);
   for (let i = 0; i < n; i++) {
@@ -51,23 +52,32 @@ function load(): Mesh {
     const d = FIRST[f] + 2, p = sub([at[i * 3], at[i * 3 + 1], at[i * 3 + 2]], pos[d]), L = len(sub(pos[d + 1], pos[d])); tipOf[i] = f;
     nail[i * 3] = dot(p, x[d]); nail[i * 3 + 1] = -dot(p, z[d]) - L * 0.86; nail[i * 3 + 2] = dot(p, y[d]);
   }
-  return (mesh = { n, at, normal, joint, weight, index, nail, tipOf, pos, x, y, z });
+  const tips = FIRST.map((_, f) => Array.from({ length: n }, (_, i) => i).filter(i => tipOf[i] === f));
+  const mesh = { n, tips, at, normal, joint, weight, index, nail, tipOf, pos, x, y, z }; meshes.set(size, mesh); return mesh;
 }
 
 const KEY = 0.0235, LONG = 0.15, BLACK = 0.095, HIGH = 0.0125, DIP = 0.0095;
 const BLACKS = [1, 1, 0, 1, 1, 1, 0];
 
-export interface Posed { at: Float32Array; normal: Float32Array; wrist: V; arm: V; tips: V[]; knuckle: V[]; /** The last joint of each finger. */ last: V[]; /** How far each fingertip ended from where it should be, in millimetres. */ miss: number[]; angles: number[][] }
+/** The hand at one moment. Places along the keyboard are in white keys, with the middle of the first key at 0.5, for a right hand. */
+export interface Frame { /** Below the knuckle of the middle finger. */ at: number; knuckles: number; wrist: number; back: number; turn: number; tilt: number; bend: number[]; nail: number[]; /** Where each fingertip should be: along the keyboard, its height in metres, and how far in from the front edge. */ tips: { x: number; y: number; reach?: number }[]; size?: number }
+export { KEY, DIP, HIGH };
+export interface Posed { /** The angles of the joints, to begin the next moment from. */ rad: number[][]; at: Float32Array; normal: Float32Array; wrist: V; arm: V; tips: V[]; knuckle: V[]; /** The last joint of each finger. */ last: V[]; /** How far each fingertip ended from where it should be, in millimetres. */ miss: number[]; angles: number[][] }
 
-/** Bends the hand. The thumb's key is the first white key of the picture plus `first`. */
+/** Bends the hand into a pose. The thumb's key is the first white key of the picture plus `first`. */
 export function bendHand(p: Pose, first: number): Posed {
-  const m = load(), keys = p.keys ?? [0, 1, 2, 3, 4], base = m.pos[11], L = len(sub(base, m.pos[0]));
+  const keys = p.keys ?? [0, 1, 2, 3, 4], four = (v: number | number[]) => (Array.isArray(v) ? v : [v, v, v, v]);
+  return solveHand({ at: first + keys[2] + 0.5, knuckles: p.knuckles, wrist: p.wrist, back: p.back, turn: p.turn ?? 0, tilt: p.tilt ?? 0, bend: four(p.bend), nail: four(p.nail), tips: keys.map((k, f) => { const id = (f + 1) as 1 | 2 | 3 | 4 | 5; return { x: first + k + 0.5, y: (p.black?.[f] ? HIGH : 0) - (p.down?.includes(id) ? DIP * 0.75 : 0) + (p.up?.[id] ?? 0), reach: p.reach?.[id] }; }) });
+}
+/** Bends every finger until its tip is where it should be. `warm`: the angles a moment ago. */
+export function solveHand(p: Frame, warm?: number[][]): Posed {
+  const m = load(p.size), base = m.pos[11], L = len(sub(base, m.pos[0]));
   // The palm: turned about the knuckle of the middle finger.
   const restPitch = Math.atan2(base[1] - m.pos[0][1], m.pos[0][2] - base[2]), pitch = Math.asin(Math.max(-1, Math.min(1, (p.knuckles - p.wrist) / L))) - restPitch;
-  const palm = mm(rot([0, 1, 0], (p.turn ?? 0) * RAD), mm(rot([1, 0, 0], pitch), rot([0, 0, 1], (p.tilt ?? 0) * RAD)));
-  const centre: V = [(first + keys[2] + 0.5) * KEY, p.knuckles, LONG + p.back], place = (v: V): V => add(app(palm, sub(v, base)), centre);
-  const R: M[] = m.pos.map(() => palm), at: V[] = m.pos.map(place), tips: V[] = [], miss: number[] = [], angles: number[][] = [];
-  const bend = (f: number) => (Array.isArray(p.bend) ? p.bend[f - 1] : p.bend) * RAD, nail = (f: number) => (Array.isArray(p.nail) ? p.nail[f - 1] : p.nail) * RAD;
+  const palm = mm(rot([0, 1, 0], p.turn * RAD), mm(rot([1, 0, 0], pitch), rot([0, 0, 1], p.tilt * RAD)));
+  const centre: V = [p.at * KEY, p.knuckles, LONG + p.back], place = (v: V): V => add(app(palm, sub(v, base)), centre);
+  const R: M[] = m.pos.map(() => palm), at: V[] = m.pos.map(place), tips: V[] = [], miss: number[] = [], angles: number[][] = [], rad: number[][] = [];
+  const bend = (f: number) => p.bend[f - 1] * RAD, nail = (f: number) => p.nail[f - 1] * RAD;
 
   /** Puts the joints of one finger, from its angles. */
   const chain = (f: number, a: number[]) => {
@@ -76,26 +86,26 @@ export function bendHand(p: Pose, first: number): Posed {
     R[j] = turn; let q = at[j];
     for (let k = 1; k <= 3; k++) { q = add(q, app(turn, sub(m.pos[j + k], m.pos[j + k - 1]))); at[j + k] = q; if (k < 3) { const i = j + k; turn = mm(turn, rot(m.x[i], -(f === 0 ? a[k + 1] : a[k + 1]))); } R[j + k] = turn; }
   };
-  const lowest = (f: number): V => { let low: V = [0, 9, 0]; for (let i = 0; i < m.n; i++) if (m.tipOf[i] === f) { const v = skin(i); if (v[1] < low[1]) low = v; } return low; };
+  const lowest = (f: number): V => { let low: V = [0, 9, 0]; for (const i of m.tips[f]) { const v = skin(i); if (v[1] < low[1]) low = v; } return low; };
   const skin = (i: number): V => { let v: V = [0, 0, 0]; const s: V = [m.at[i * 3], m.at[i * 3 + 1], m.at[i * 3 + 2]]; for (let k = 0; k < 4; k++) { const w = m.weight[i * 4 + k]; if (!w) continue; const j = m.joint[i * 4 + k]; v = add(v, mul(add(app(R[j], sub(s, m.pos[j])), at[j]), w)); } return v; };
 
   for (let f = 0; f < 5; f++) {
-    const id = (f + 1) as 1 | 2 | 3 | 4 | 5, x = (first + keys[f] + 0.5) * KEY, floor = (p.black?.[f] ? HIGH : 0) - (p.down?.includes(id) ? DIP * 0.75 : 0) + (p.up?.[id] ?? 0), want = p.reach?.[id];
-    const rest = f === 0 ? [0, 0, 12 * RAD, 14 * RAD] : [0, 35 * RAD, bend(f), nail(f)], ease = f === 0 ? [0.25, 0.25, 0.6, 0.5] : [0.2, 0.02, p.reach?.[id] === undefined ? 1.2 : 0.35, p.reach?.[id] === undefined ? 1.2 : 0.8]; let a = [...rest];
+    const x = p.tips[f].x * KEY, floor = p.tips[f].y, want = p.tips[f].reach;
+    const rest = f === 0 ? [0, 0, 12 * RAD, 14 * RAD] : [0, 35 * RAD, bend(f), nail(f)], ease = f === 0 ? [0.25, 0.25, 0.6, 0.5] : [0.2, 0.02, want === undefined ? 1.2 : 0.35, want === undefined ? 1.2 : 0.8]; let a = [...(warm?.[f] ?? rest)];
     // Small steps downhill: the tip on its key, and otherwise as close to the wanted shape as it goes.
-    const cost = (b: number[]): number[] => { chain(f, b); const t = lowest(f), e = [(t[0] - x) * 1000, (t[1] - floor) * 1400, want === undefined ? 0 : (t[2] - (LONG - want)) * 700]; return [...e, ...b.map((v, i) => (v - rest[i]) * ease[i] * 4)]; };
+    const cost = (b: number[]): number[] => { chain(f, b); const t = lowest(f), e = [(t[0] - x) * 1000, (t[1] - floor) * 1400, want === undefined ? 0 : (t[2] - (LONG - want)) * 700]; return [...e, ...b.map((v, i) => (v - rest[i]) * ease[i] * (warm ? 2 : 4))]; };
     let mu = 1; let c = cost(a), s = c.reduce((q, v) => q + v * v, 0);
     for (let it = 0; it < 40; it++) {
       const J = a.map((_, i) => { const b = [...a]; b[i] += 0.004; return cost(b).map((v, k) => (v - c[k]) / 0.004); });
       const A = J.map((u, i) => J.map((w, k) => u.reduce((q, v, z) => q + v * w[z], 0) + (i === k ? mu * 50 : 0))), g = J.map(u => -u.reduce((q, v, z) => q + v * c[z], 0)), d = solve(A, g), b = a.map((v, i) => v + Math.max(-0.3, Math.min(0.3, d[i]))), c2 = cost(b), s2 = c2.reduce((q, v) => q + v * v, 0);
       if (s2 < s) { a = b; c = c2; const gain = s - s2; s = s2; mu = Math.max(1e-3, mu / 3); if (gain < 1e-5) break; } else { mu *= 4; if (mu > 1e6) break; }
     }
-    chain(f, a); const t = lowest(f); tips.push(t); miss.push(Math.hypot(t[0] - x, t[1] - floor) * 1000); angles.push(a.map(v => Math.round(v / RAD)));
+    chain(f, a); const t = lowest(f); tips.push(t); miss.push(Math.hypot(t[0] - x, t[1] - floor) * 1000); angles.push(a.map(v => Math.round(v / RAD))); rad.push(a);
   }
   const out = new Float32Array(m.n * 3), nn = new Float32Array(m.n * 3);
   for (let i = 0; i < m.n; i++) { const v = skin(i); let q: V = [0, 0, 0]; const s: V = [m.normal[i * 3], m.normal[i * 3 + 1], m.normal[i * 3 + 2]]; for (let k = 0; k < 4; k++) { const w = m.weight[i * 4 + k]; if (w) q = add(q, mul(app(R[m.joint[i * 4 + k]], s), w)); } out.set(v, i * 3); nn.set(norm(q), i * 3); }
   const wrist = at[0];
-  return { at: out, normal: nn, wrist, arm: norm(app(palm, [0, 0, 1])), tips, knuckle: FIRST.map(j => at[j]), last: FIRST.map(j => at[j + 2]), miss, angles };
+  return { rad, at: out, normal: nn, wrist, arm: norm(app(palm, [0, 0, 1])), tips, knuckle: FIRST.map(j => at[j]), last: FIRST.map(j => at[j + 2]), miss, angles };
 }
 function solve(A: number[][], b: number[]): number[] {
   const n = b.length, M = A.map((r, i) => [...r, b[i]]);
@@ -140,9 +150,9 @@ const ortho = (s: number, n: number, f: number) => [1 / s, 0, 0, 0, 0, 1 / s, 0,
 const look = (e: V, t: V) => { const z = norm(sub(e, t)), x = norm(cross([0, 1, 0], z)), y = cross(z, x); return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]; };
 const m4 = (a: number[], b: number[]) => { const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return o; };
 
-export type Side = 'side' | 'close' | 'front' | 'above' | 'player';
+export type Side = 'side' | 'close' | 'front' | 'above' | 'player' | 'low' | 'wide' | 'tip';
 /** Turn, height and distance of the eye. */
-const SIDES: Record<Side, [number, number, number]> = { side: [-78, 9, 0.4], close: [-101, 5, 0.17], front: [-155, 22, 0.42], above: [-12, 70, 0.42], player: [-32, 30, 0.42] };
+const SIDES: Record<Side, [number, number, number]> = { side: [-78, 9, 0.4], close: [-101, 5, 0.17], front: [-155, 22, 0.42], above: [-12, 70, 0.42], player: [-32, 30, 0.42], low: [-55, 12, 0.36], wide: [-14, 48, 0.5], tip: [-70, 17, 0.24] };
 
 export class HandView {
   readonly canvas = document.createElement('canvas');
@@ -150,9 +160,9 @@ export class HandView {
   drawn: () => void = () => {};
   private seen: number[] = [];
   private gl: WebGL2RenderingContext | null;
-  private meshes: { vao: WebGLVertexArrayObject; n: number; skin: boolean }[] = [];
+  private meshes: { vao: WebGLVertexArrayObject; n: number; skin: boolean; bufs: WebGLBuffer[] }[] = []; private plain: Float32Array | null = null;
   private prog!: WebGLProgram; private dprog!: WebGLProgram; private map!: WebGLTexture; private fb!: WebGLFramebuffer;
-  private yaw = SIDES.side[0]; private lift = SIDES.side[1]; private far = 0.4; private near = false; private centre: V = [0, 0, 0]; private left = false;
+  private yaw = SIDES.side[0]; private lift = SIDES.side[1]; private far = 0.4; private near = false; private centre: V = [0, 0, 0]; private left = false; /** The eye keeps its place while the hand moves. */ private still = false;
   look: HandLook = { skin: [0.86, 0.62, 0.5], sleeve: [0.2, 0.42, 0.47], played: [1, 0.62, 0.4], back: [0.11, 0.09, 0.13] };
   posed: Posed | null = null;
 
@@ -168,27 +178,35 @@ export class HandView {
     const up = () => { on = null; }; c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
   }
   get works() { return !!this.gl; }
-  from(s: Side) { [this.yaw, this.lift, this.far] = SIDES[s]; this.near = s === 'close'; this.draw(); }
+  from(s: Side) { [this.yaw, this.lift, this.far] = SIDES[s]; this.near = s === 'close' || s === 'tip'; this.draw(); }
 
   /** The hand in this pose, its thumb on the white key `thumb` (0 is a C). */
   set(p: Pose, hand: 'R' | 'L' = 'R', thumb = 0) {
-    const gl = this.gl; if (!gl) return; this.left = hand === 'L';
+    const gl = this.gl; if (!gl) return; this.left = hand === 'L'; this.still = false;
     // The left hand is the right one in a mirror, so the keys are mirrored with it.
-    const first = 3, h = (this.posed = bendHand(p, first)), m = load(), keys = p.keys ?? [0, 1, 2, 3, 4], held = new Set((p.down ?? []).filter(f => !p.black?.[f - 1]).map(f => first + keys[f - 1])), heldBlack = new Set((p.down ?? []).filter(f => p.black?.[f - 1]).map(f => first + keys[f - 1]));
-    const board = part(), count = 11, white: V = [0.93, 0.91, 0.86], dark: V = [0.09, 0.08, 0.1], step = (i: number) => (((this.left ? thumb - i + first : thumb + i - first) % 7) + 7) % 7;
+    const first = 3, h = (this.posed = bendHand(p, first)), keys = p.keys ?? [0, 1, 2, 3, 4], held = new Map((p.down ?? []).map(f => [first + keys[f - 1] + 0.5, 1]));
+    this.keyboard(this.left ? -(thumb + first) - 1 : thumb - first, 11, held); this.show(h, p.mark); this.centre = [(first + 2.5) * KEY, 0.028, LONG + 0.012]; this.draw();
+  }
+  /** One moment of a movement. `base` is the first white key of the picture, counted from the lowest C (for a left hand from the right, below zero); `held` says how far each key is down, 0 to 1. */
+  move(f: Frame, hand: 'R' | 'L', base: number, count: number, held: Map<number, number>, eye: number) {
+    if (!this.gl) return; this.left = hand === 'L'; this.still = true; const h = (this.posed = solveHand({ ...f, at: f.at - base, tips: f.tips.map(t => ({ ...t, x: t.x - base })) }, this.posed?.rad ?? []));
+    this.keyboard(base, count, new Map([...held].map(([k, v]) => [k - base, v]))); this.show(h); this.centre = [(eye - base) * KEY, 0.028, LONG + 0.012]; this.draw();
+  }
+  private keyboard(base: number, count: number, held: Map<number, number>) {
+    const board = part(), white: V = [0.93, 0.91, 0.86], dark: V = [0.09, 0.08, 0.1], mix = (a: V, b: V, t: number): V => a.map((v, i) => v + (b[i] - v) * t) as V, mod = (v: number) => ((v % 7) + 7) % 7;
     for (let i = 0; i < count; i++) {
-      const x = i * KEY; box(board, x + 0.0004, x + KEY - 0.0004, -0.02, 0, 0, LONG, held.has(i) ? this.look.played : white, held.has(i) ? DIP * 1.1 : 0);
+      const x = i * KEY, on = held.get(i + 0.5) ?? 0; box(board, x + 0.0004, x + KEY - 0.0004, -0.02, 0, 0, LONG, on ? mix(white, this.look.played, Math.min(1, on * 1.6)) : white, on * DIP * 1.1);
       // A black key to the right of this one, or in the mirror the one to its left.
-      const s = step(i), has = this.left ? BLACKS[(s + 6) % 7] : BLACKS[s]; if (has && i < count - 1) box(board, x + KEY - 0.0055, x + KEY + 0.0055, -0.01, HIGH, 0, BLACK, heldBlack.has(i + 0.5) ? mul(this.look.played, 0.75) : dark, heldBlack.has(i + 0.5) ? DIP * 0.8 : 0, 0.0018);
+      const has = this.left ? BLACKS[mod(-(i + base) - 2)] : BLACKS[mod(i + base)], b = held.get(i + 1) ?? 0; if (has && i < count - 1) box(board, x + KEY - 0.0055, x + KEY + 0.0055, -0.01, HIGH, 0, BLACK, b ? mix(dark, mul(this.look.played, 0.75), Math.min(1, b * 1.6)) : dark, b * DIP * 0.8, 0.0018);
     }
     box(board, -0.004, count * KEY + 0.004, -0.05, -0.021, 0, LONG - 0.004, [0.2, 0.14, 0.14]); box(board, -0.004, count * KEY + 0.004, -0.05, 0.03, -0.02, -0.001, [0.17, 0.12, 0.13]); box(board, -0.004, count * KEY + 0.004, -0.004, 0.0015, -0.001, 0.003, [0.64, 0.1, 0.23]);
-    const sleeve = this.arm(h), skin: Part = { at: [...h.at], normal: [...h.normal], colour: this.tint(p, h), index: [...m.index] };
-    this.meshes = [this.upload(board), this.upload(sleeve), this.upload(skin, m.nail)]; this.centre = [(first + 2.5) * KEY, 0.028, LONG + 0.012]; this.draw();
+    this.upload(0, board);
   }
+  private show(h: Posed, mark?: Pose['mark']) { const m = load(); this.upload(1, this.arm(h)); this.upload(2, { at: h.at, normal: h.normal, colour: this.tint(mark, h), index: m.index }, m.nail); }
   /** The colour of the skin, with a glow around a marked joint. */
-  private tint(p: Pose, h: Posed): number[] {
-    const m = load(), f = p.mark ? p.mark - 1 : -1, at = f > 0 ? h.last[f] : null;
-    return Array.from({ length: m.n }, (_, i) => { if (!at || (m.tipOf[i] !== f && !(m.weight[i * 4] && m.joint[i * 4] > FIRST[f] && m.joint[i * 4] <= FIRST[f] + 3))) return this.look.skin; const d = len(sub([h.at[i * 3], h.at[i * 3 + 1], h.at[i * 3 + 2]], at)), g = Math.max(0, Math.min(1, (0.0155 - d) / 0.005)); return this.look.skin.map((v, k) => v + ([0.95, 0.16, 0.2][k] - v) * g * 0.8) as V; }).flat();
+  private tint(mark: Pose['mark'], h: Posed): ArrayLike<number> {
+    const m = load(), f = mark ? mark - 1 : -1, at = f > 0 ? h.last[f] : null; if (!at) return (this.plain ??= Float32Array.from({ length: m.n * 3 }, (_, i) => this.look.skin[i % 3]));
+    return Array.from({ length: m.n }, (_, i) => { if ((m.tipOf[i] !== f && !(m.weight[i * 4] && m.joint[i * 4] > FIRST[f] && m.joint[i * 4] <= FIRST[f] + 3))) return this.look.skin; const d = len(sub([h.at[i * 3], h.at[i * 3 + 1], h.at[i * 3 + 2]], at)), g = Math.max(0, Math.min(1, (0.0155 - d) / 0.005)); return this.look.skin.map((v, k) => v + ([0.95, 0.16, 0.2][k] - v) * g * 0.8) as V; }).flat();
   }
   /** A sleeve from the wrist on, so that the line of the arm shows. */
   private arm(h: Posed): Part {
@@ -197,14 +215,16 @@ export class HandView {
     for (let r = 0; r < rings; r++) for (let i = 0; i < seg; i++) { const a = r * seg + i, b = r * seg + (i + 1) % seg; o.index.push(a, a + seg, b, b, a + seg, b + seg); }
     return o;
   }
-  private upload(p: Part, nail?: Float32Array) {
-    const gl = this.gl!, vao = gl.createVertexArray()!; gl.bindVertexArray(vao); const put = (i: number, a: Float32Array) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); };
-    put(0, new Float32Array(p.at)); put(1, new Float32Array(p.normal)); put(2, new Float32Array(p.colour)); if (nail) put(3, nail); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(p.index), gl.STATIC_DRAW); gl.bindVertexArray(null);
-    return { vao, n: p.index.length, skin: !!nail };
+  /** Puts a part in its place on the card, over what was there a moment ago. */
+  private upload(slot: number, p: { at: ArrayLike<number>; normal: ArrayLike<number>; colour: ArrayLike<number>; index: ArrayLike<number> }, nail?: Float32Array) {
+    const gl = this.gl!, old = this.meshes[slot], m = old ?? { vao: gl.createVertexArray()!, n: 0, skin: !!nail, bufs: Array.from({ length: 5 }, () => gl.createBuffer()!) }; gl.bindVertexArray(m.vao);
+    const put = (i: number, a: ArrayLike<number>) => { gl.bindBuffer(gl.ARRAY_BUFFER, m.bufs[i]); gl.bufferData(gl.ARRAY_BUFFER, a instanceof Float32Array ? a : new Float32Array(a), gl.DYNAMIC_DRAW); if (!old) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); } };
+    put(0, p.at); put(1, p.normal); put(2, p.colour); if (nail && !old) put(3, nail);
+    if (!old || !nail) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.bufs[4]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(p.index), gl.DYNAMIC_DRAW); m.n = p.index.length; } gl.bindVertexArray(null); this.meshes[slot] = m;
   }
   draw() {
     const gl = this.gl, c = this.canvas; if (!gl || !this.meshes.length) return; const dpr = Math.min(3, devicePixelRatio || 1), w = Math.round((c.clientWidth || 480) * dpr), h = Math.round((c.clientHeight || 320) * dpr); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    const t: V = this.lift > 60 ? add(this.centre, [0, 0, -0.03]) : this.near && this.posed ? add(this.posed.tips[1], [0.004, 0.021, 0.014]) : this.centre, sun = norm([-0.35, 1, 0.42] as V), light = m4(ortho(0.2, 0.05, 0.9), look(add(t, mul(sun, 0.45)), t));
+    const t: V = this.lift > 60 ? add(this.centre, [0, 0, -0.03]) : this.near && this.posed ? (this.still ? add(this.centre, [-KEY, -0.004, -0.045]) : add(this.posed.tips[1], [0.004, 0.021, 0.014])) : this.centre, sun = norm([-0.35, 1, 0.42] as V), light = m4(ortho(0.2, 0.05, 0.9), look(add(t, mul(sun, 0.45)), t));
     gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fb); gl.viewport(0, 0, 1024, 1024); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(this.dprog); gl.uniformMatrix4fv(gl.getUniformLocation(this.dprog, 'view'), false, light); for (const m of this.meshes) { gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0); }
     const y = this.yaw * RAD, l = this.lift * RAD, far = this.far * Math.max(1, 1.25 / (w / h)), eye = add(t, mul([Math.sin(y) * Math.cos(l), Math.sin(l), Math.cos(y) * Math.cos(l)] as V, far)), view = m4(persp(30 * RAD, w / h, 0.05, 2), look(eye, t)); if (this.left) for (const i of [0, 4, 8, 12]) view[i] = -view[i]; this.seen = view;

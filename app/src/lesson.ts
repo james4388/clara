@@ -3,7 +3,7 @@ import { autoFinger, buildTune, cutSong, diagnose, emptySong, finishLesson, judg
 import type { CourseState, HandChoice, LessonData, Mode, PracticeSettings, Song, SoundResult, Step } from '../../engine/src/index.ts';
 import { mic, midi, onDevices, settings, sound, voice } from './app.ts';
 import { h, icon } from './dom.ts';
-import { handCard } from './handcard.ts';
+import { handCard, moveCard } from './handcard.ts';
 import { connectPanel, loadBuiltIn } from './library.ts';
 import { staffPicture } from './staff.ts';
 import { Stage } from './stage.ts';
@@ -54,7 +54,7 @@ export function lessonView(l: LessonData, course: CourseState, door: LessonDoor,
   // ---- words, with the keys they speak of
   function tell(s: Extract<Step, { do: 'tell' }>): void {
     const p = s.picture, keys = p?.keys?.map(k => { const [n, f] = k.split('/'); return [parsePitch(n), f ?? ''] as [number, string]; }) ?? [];
-    say(s.title ?? '', s.text, [...(p?.staff ? [staffPicture(p.staff, 0, 1.7)] : []), ...(p?.fingers ? [handCard('numbers') ?? fingers()] : []), ...(p?.hand ? [handCard(p.hand)!] : [])]);
+    say(s.title ?? '', s.text, [...(p?.staff ? [staffPicture(p.staff, 0, 1.7)] : []), ...(p?.fingers ? [handCard('numbers') ?? fingers()] : []), ...(p?.hand ? [handCard(p.hand)!] : []), ...(p?.moves ? [moveCard(p.moves)] : [])]);
     if (keys.length) { mode('keys'); stage.keyboard(wide(keys.map(k => k[0])), true, keys); stage.onKey = pitch => { if (keys.some(k => k[0] === pitch)) stage.fall.held.set(pitch, 'R'); }; } else mode('words');
     put(backBtn(), primary('Go on', next));
   }
