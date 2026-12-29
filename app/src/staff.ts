@@ -11,7 +11,7 @@ export function staffPicture(notes: string[], fifths = 0, scale = 1.5): HTMLElem
   const each = notes.map(t => { const s = emptySong(); writeLine(s, 'R', t.includes(':') ? t : `${t}:1`); return s.notes; });
   const all = each.flat(), hi = Math.max(...all.map(n => n.pitch)), lo = Math.min(...all.map(n => n.pitch)), up = Math.max(0, Math.ceil((hi - 79) / 2)) * 5, down = Math.max(0, Math.ceil((41 - lo) / 2)) * 5;
   const ink = palette().ink, w = Math.max(150, 90 + Math.abs(fifths) * 9 + notes.length * 40), top = 6 + up, gap = 66, H = top + gap + 88 + down;
-  const r = new Renderer(el, Renderer.Backends.SVG); r.resize(w * scale, H * scale); const pic = el.querySelector('svg')!; pic.style.width = ''; pic.style.height = '';
+  const r = new Renderer(el, Renderer.Backends.SVG); r.resize(w * scale, H * scale); const pic = el.querySelector('svg')!; for (const x of [el, pic]) x.style.width = x.style.height = '';
   const ctx = r.getContext(); ctx.scale(scale, scale); ctx.setFillStyle(ink); ctx.setStrokeStyle(ink);
   const staves = (['treble', 'bass'] as const).map((clef, i) => { const st = new Stave(12, top + i * gap - 14, w - 18); st.addClef(clef); if (fifths) st.addKeySignature(KEYS[fifths + 7]); st.setStyle({ strokeStyle: ink, fillStyle: ink }); st.setContext(ctx).draw(); return st; });
   new StaveConnector(staves[0], staves[1]).setType('brace').setContext(ctx).draw(); new StaveConnector(staves[0], staves[1]).setType('singleLeft').setContext(ctx).draw();
