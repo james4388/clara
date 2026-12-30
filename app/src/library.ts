@@ -1,4 +1,4 @@
-import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songLevel, songTimes, writeMidi } from '../../engine/src/index.ts';
+import { assignParts, autoFinger, autoPedal, readMidi, readMusicXmlFile, songLevel, songTimes, writeMidi } from '../../engine/src/index.ts';
 import type { Song, Spot } from '../../engine/src/index.ts';
 import { DATA, voice, hearing, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
 import { sameFile } from './arrive.ts';
@@ -8,15 +8,15 @@ import { DEVICE, can, fromB64, onNative, shell } from './platform.ts';
 import { SongIndex } from './search.ts';
 import { BUILT_INS } from './songs.ts';
 import type { BuiltIn } from './songs.ts';
-import { dayKey, dropSong, isRecording, listSongs, loadLevels, loadProgress, practiceDays, putSong, saveLevels, saveProgress } from './store.ts';
+import { dayKey, dropSong, isRecording, listSongs, loadLevels, loadProgress, practiceDays, putSong, saveLevels, saveProgress, takeInfo } from './store.ts';
 import type { StoredSong } from './store.ts';
 
-export interface OpenSong { id: string; song: Song; /** Start playing at once. */ play?: boolean; /** Start with practice for this place. */ fix?: Spot }
+export interface OpenSong { id: string; song: Song; /** Start playing at once. */ play?: boolean; /** Start with practice for this place. */ fix?: Spot; /** Start with the coach. */ coach?: boolean; /** Where Back leads, when not to the songs. */ back?: OpenSong; /** Half steps the song was moved by since it was read. */ shift?: number }
 type Go = (s: OpenSong) => void;
 
 let lastId = 0;
 /** The time, or the next free number after it: small files opened together come in within the same millisecond. */
-const newSongId = () => 'my-' + (lastId = Math.max(lastId + 1, Date.now())).toString(36);
+export const newSongId = () => 'my-' + (lastId = Math.max(lastId + 1, Date.now())).toString(36);
 /** Reads any song file into the library. A file that is there already gives the song it became, with its name and progress. */
 export async function importFile(name: string, data: Uint8Array, have?: StoredSong[]): Promise<StoredSong> {
   const base = name.normalize().replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
@@ -47,6 +47,9 @@ export function loadBuiltIn(id: string): Song {
 export function loadStored(s: StoredSong): Song {
   const song = readMidi(s.data, { title: s.title });
   song.composer = s.composer;
+  // A take of one hand alone is not to be split into two.
+  const one = takeInfo(s.id)?.hands;
+  if (one && one !== 'both' && song.parts.length === 1) assignParts(song, [one]);
   autoFinger(song); autoPedal(song);
   return song;
 }

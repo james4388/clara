@@ -4,6 +4,7 @@
  * that comes several times and once goes differently, and the pedal.
  *
  *   review(recording, piece)      // piece may be left out
+ *   review(recording, piece, { once: run.once() })   // some places were played twice: listen to these stretches only
  *   findPiece(recording, songs)   // which of these is it?
  */
 import { around } from './diagnose.ts';
@@ -11,6 +12,7 @@ import type { Spot } from './diagnose.ts';
 import { PracticeSession } from './practice.ts';
 import { blurs } from './pedal.ts';
 import { barAt, songTimes } from './time.ts';
+import type { Stretch } from './run.ts';
 import type { Note, Song } from './types.ts';
 
 /** A place in a recording, in seconds, and where that is in the piece. */
@@ -84,9 +86,11 @@ export function align(rec: P[], piece: P[]): { pair: Int32Array; toRec(sec: numb
 
 /** Presses of the right pedal, in seconds. */
 export function presses(s: Song): [number, number][] { const { tempo } = songTimes(s), out: [number, number][] = []; let on: number | null = null; for (const p of s.pedals) { const t = tempo.toSec(p.tick); if (p.down) on ??= t; else if (on !== null) { out.push([on, t]); on = null; } } if (on !== null) out.push([on, tempo.toSec(s.endTick)]); return out; }
-export function review(recording: Song, piece: Song | null = null, max = 3): Review {
-  const rec = timed(recording), loud = med(rec.map(r => r.vel)), soft = Math.min(22, loud * 0.4), out: Review = { found: [], share: null, notes: rec.length, right: null, clean: null, slow: null, brushes: 0, from: 0, to: 0 };
+export function review(recording: Song, piece: Song | null = null, opts: { max?: number; once?: Stretch[] | null } = {}): Review {
+  const once = opts.once?.length ? opts.once : null, rec = timed(recording).filter(r => !once || once.some(([a, b]) => r.t >= a && r.t <= b)), loud = med(rec.map(r => r.vel)), soft = Math.min(22, loud * 0.4), out: Review = { found: [], share: null, notes: rec.length, right: null, clean: null, slow: null, brushes: 0, from: 0, to: 0 };
   if (rec.length < 8) return out;
+  /** Is this a time that was left out? Nothing can be said about how it went from one side of it to the other. */
+  const torn = (from: number, to: number) => !!once && once.some(([, b], i) => i < once.length - 1 && from < once[i + 1][0] && to > b);
   const map = piece ? timed(piece) : [], al = piece ? align(rec, map) : null, last = rec[rec.length - 1].t;
   const session = piece && al ? new PracticeSession(piece) : null, T = session?.tempo, tick = (sec: number) => Math.max(0, Math.round(T!.toTick(al!.toPiece(sec))));
   const spot = (from: number, to: number, cause: Spot['cause'], hands: Spot['hands'], more: Partial<Spot> = {}): Spot => ({ cause, hands, from, to, loop: around(session!, { from, to, hands }), bar: barAt(session!.bars, from).index, lastBar: barAt(session!.bars, to).index, weight: 1, times: 1, of: 1, ...more });
@@ -125,10 +129,10 @@ export function review(recording: Song, piece: Song | null = null, max = 3): Rev
       a = b + 1;
     }
     // ---- the longest stretch without a fault
-    const all = [...missAt.values(), ...strays.map(k => rec[k].t)].sort((a, b) => a - b); let s = rec[0].t; for (const t of [...all, last]) { if (t - s > (out.clean ? out.clean.to - out.clean.from : 8)) out.clean = { from: s, to: t }; s = t; }
+    const all = [...missAt.values(), ...strays.map(k => rec[k].t), ...(once ?? []).flat().filter(t => t > rec[0].t && t < last)].sort((a, b) => a - b); let s = rec[0].t; for (const t of [...all, last]) { if (!torn(s, t) && t - s > (out.clean ? out.clean.to - out.clean.from : 8)) out.clean = { from: s, to: t }; s = t; }
     // ---- speed, ten seconds at a time, against the piece's own
-    const step = 10, sp: number[] = []; for (let t = rec[0].t; t + step <= last; t += step) sp.push((al.toPiece(t + step) - al.toPiece(t)) / step);
-    const usual = med(sp); let run = 0; for (let i = 0; i <= sp.length; i++) { if (i < sp.length && sp[i] < usual * 0.6) { run++; continue; } if (run >= 2 && run < sp.length * 0.4 && (!out.slow || run * step > out.slow.to - out.slow.from)) { const from = rec[0].t + (i - run) * step, to = Math.min(last, from + run * step + (i === sp.length ? step : 0)); out.slow = { from, to, speed: (al.toPiece(from + run * step) - al.toPiece(from)) / (run * step) / usual }; } run = 0; }
+    const step = 10, sp: number[] = []; for (let t = rec[0].t; t + step <= last; t += step) sp.push(torn(t, t + step) ? NaN : (al.toPiece(t + step) - al.toPiece(t)) / step);
+    const usual = med(sp.filter(v => !Number.isNaN(v))); let run = 0; for (let i = 0; i <= sp.length; i++) { if (i < sp.length && sp[i] < usual * 0.6) { run++; continue; } if (run >= 2 && run < sp.length * 0.4 && (!out.slow || run * step > out.slow.to - out.slow.from)) { const from = rec[0].t + (i - run) * step, to = Math.min(last, from + run * step + (i === sp.length ? step : 0)); out.slow = { from, to, speed: (al.toPiece(from + run * step) - al.toPiece(from)) / (run * step) / usual }; } run = 0; }
   } else {
     // ---- the player against themselves: the same surroundings, another note
     const g = groups(rec.filter(r => r.vel > soft)), clear = rec.filter(r => r.vel > soft), set = g.map(x => [...new Set(x.ids.map(i => clear[i].pitch))].sort((a, b) => a - b)), by = new Map<string, number[]>(), W = 3; out.brushes = rec.length - clear.length;
@@ -139,7 +143,7 @@ export function review(recording: Song, piece: Song | null = null, max = 3): Rev
       for (const odd of o.slice(1)) { const a = set[o[0][0]], b = set[odd[0]], want = a.filter(p => !b.includes(p)), got = b.filter(p => !a.includes(p)); if (want.length > 1 || got.length > 1 || (want.length && got.length && Math.abs(want[0] - got[0]) > 2)) continue; out.found.push({ cause: 'differs', at: odd.map(i => g[i].t), until: g[odd[odd.length - 1]].t, want: want[0], got: got[0], heard: o[0].length, of: l.length, weight: 0.6 + 0.3 * odd.length }); }
     }
   }
-  out.found = out.found.sort((a, b) => b.weight - a.weight).slice(0, max);
+  out.found = out.found.sort((a, b) => b.weight - a.weight).slice(0, opts.max ?? 3);
   return out;
 }
 

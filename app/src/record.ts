@@ -10,6 +10,7 @@ import type { OpenSong } from './library.ts';
 import { native } from './platform.ts';
 import { dropSong, putSong } from './store.ts';
 import type { StoredSong } from './store.ts';
+import { stamp } from './takes.ts';
 
 type Played = PlayedNote & { hand?: 'R' | 'L' };
 
@@ -55,7 +56,7 @@ export function recordView(back: () => void, listen: (s: OpenSong) => void): Vie
     if (!on) return null;
     on = false; native('awake', { on: false }); showStop();
     if (!rec.count) return null;
-    const d = new Date(), s = rec.finish(performance.now(), { title: `Recording, ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`, dry: midi.names.length > 0 && midi.hasPedal });
+    const s = rec.finish(performance.now(), { title: `Recording, ${stamp(new Date())}`, dry: midi.names.length > 0 && midi.hasPedal });
     const st: StoredSong = { recorded: true, id: 'my-' + Date.now().toString(36), title: s.title, composer: 'You', data: writeMidi(s, { fingering: false }), added: Date.now(), seconds: songTimes(s).tempo.toSec(s.endTick), hasFingers: false };
     void putSong(st);
     return st;

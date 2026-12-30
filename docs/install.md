@@ -114,5 +114,7 @@ A page takes a while. On iPad it is slower than on Android, because there the re
   iPad or phone. Tap the piano's name at the top and choose **Your piano** next to **Songs play on**.
 - **Recording:** **Record yourself** in the song list keeps your notes and all three pedals. The microphone cannot hear a pedal, so
   there Clara suggests one when you listen back.
+- **Recording a piece:** open it, choose **Perform** and tap **Record**. Each take goes into your songs by itself, at the end or when
+  you start over, stop or leave. Forgot to tap it? **Keep this take** is on the results. **Ask the coach** compares a take with its piece.
 - **Microphone:** for any piano. Tap **Start listening**. Put the device on the music stand and practise with **Wait for me**.
   **Perform** works by microphone with clear, calm pieces. For dense or fast ones use Bluetooth or a cable.

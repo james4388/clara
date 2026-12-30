@@ -3,21 +3,24 @@ import type { Diagnosis, DrillStep, HandChoice, Lesson, Loop, LoopStep, Mode, No
 import { hearing, input, keepSettings, mic, midi, nameKey, onDevices, onTheme, palette, probe, settings, sound, themeChanged, voice } from './app.ts';
 import { curveView } from './curve.ts';
 import { h, icon, onShape, segmented, shape, sheetPanel, toast, toggleRow } from './dom.ts';
+import type { View } from './dom.ts';
 import { FallView } from './fall.ts';
 import type { FallOptions } from './fall.ts';
 import { SheetView } from './sheet.ts';
-import { connectPanel, forgetLevel, levelChoice, soundChoice } from './library.ts';
+import { connectPanel, forgetLevel, levelChoice, loadStored, nameField, newSongId, soundChoice } from './library.ts';
 import type { OpenSong } from './library.ts';
 import { loopBar, partRange, partsPanel, restChoice } from './loopbar.ts';
 import { DEVICE, native, saveFile } from './platform.ts';
 import { reviewPanel } from './review.ts';
 import { source } from './stage.ts';
-import { addPractice, carryParts, isRecording, loadProgress, putSong, saveProgress } from './store.ts';
+import type { StoredSong } from './store.ts';
+import { addPractice, carryParts, dropSong, isRecording, loadProgress, putSong, putTake, saveProgress } from './store.ts';
+import { Takes } from './takes.ts';
 import { bars as barName, drillTitle, firstPraise, heardBy, spotText, spotTitle, wholeText } from './words.ts';
 
 const SPEEDS = [0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 
-export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenSong, tick: number) => void, goTo: (s: OpenSong) => void, credits?: HTMLElement): { el: HTMLElement; leave(): void } {
+export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenSong, tick: number) => void, goTo: (s: OpenSong) => void, credits?: HTMLElement): View {
   let song = open.song;
   const prog = loadProgress(open.id);
   let session = new PracticeSession(song, { mode: 'watch', windowMs: settings.windowMs, ...prog.settings, suggestedPedal: settings.pedal === 'auto', loop: null }); probe.session = () => session;
@@ -25,9 +28,11 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   /** What was played since the last fresh start, for the coach. */
   let log = new Take(session, source());
   let byTouch = false;
+  /** What is played in Perform, for keeping. */
+  const takes = new Takes(() => ({ of: isRecording({ id: open.id, composer: song.composer }) ? '' : copied ? 'my-' + open.id : open.id, title: song.title, hands: session.settings.hands, shift, pedal: midi.names.length > 0 && midi.hasPedal }), putTake, newSongId);
   let keys = songKeys(song);
   let lesson: LessonRunner | null = null;
-  let shift = 0;
+  let shift = open.shift ?? 0;
 
   const showPedal = () => settings.pedal === 'auto' || (settings.pedal === 'file' && song.pedalSource !== 'auto');
   /** During practice: the notes are hidden, or those that fall together are tied. */
@@ -52,7 +57,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const viewSeg = segmented('View', [['fall', 'Notes'], ['both', 'Both'], ['sheet', 'Sheet']], settings.view, v => { settings.view = v; keepSettings(); applyView(); });
   const title = h('div.title', h('strong', song.title), h('small', song.composer));
   const edit = () => { stop(); goEdit({ id: open.id, song }, session.tick); };
-  const backBtn = h('button.ib', { 'aria-label': 'Back to songs', 'data-back': true, onclick: () => goBack() }, icon('back'));
+  const backBtn = h('button.ib', { 'aria-label': open.back ? `Back to ${open.back.song.title}` : 'Back to songs', 'data-back': true, onclick: () => goBack() }, icon('back'));
   const tools = [
     h('button.ib', { 'aria-label': 'Coach', title: 'Coach', onclick: () => coachPanel() }, icon('coach')),
     h('button.ib', { 'aria-label': 'Bookmarks', title: 'Bookmarks', onclick: () => marksPanel() }, icon('bookmark')),
@@ -79,13 +84,14 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const speedOut = h('button.speed', { type: 'button', 'aria-label': 'Speed, tap for 100%', onclick: () => speed(1) });
   const loopBtn = h('button.tog', { type: 'button', 'aria-label': 'Loop', onclick: () => toggleLoop() }, icon('loop', 20), h('span.lg', 'Loop'));
   const metBtn = h('button.tog', { type: 'button', 'aria-label': 'Click', onclick: () => set({ metronome: !session.settings.metronome }) }, icon('metronome', 20), h('span.lg', 'Click'));
+  const recBtn = h('button.tog.rec', { type: 'button', hidden: true, onclick: () => record() }, icon('record', 20), h('span.lg'));
   const restart = h('button.ib.restart', { 'aria-label': 'Back to start', onclick: () => { seek(session.settings.loop?.from ?? 0); } }, icon('restart'));
   const speedGrp = h('div.grp.sp', h('button.ib', { 'aria-label': 'Slower', onclick: () => stepSpeed(-1) }, icon('minus', 20)), speedOut, h('button.ib', { 'aria-label': 'Faster', onclick: () => stepSpeed(1) }, icon('plus', 20)));
   const [slower, , faster] = speedGrp.children;
   const transport = h('footer.transport');
   function arrange() {
-    const s = shape(), go = h('div.grp', restart, playBtn), extra = h('div.grp', loopBtn, metBtn);
-    if (s === 'short') { top.replaceChildren(backBtn, restart, playBtn, modeSeg, handSeg, speedGrp, viewBtn, loopBtn, metBtn, devBtn, moreBtn); transport.replaceChildren(); }
+    const s = shape(), go = h('div.grp', restart, playBtn), extra = h('div.grp', loopBtn, metBtn, recBtn);
+    if (s === 'short') { top.replaceChildren(backBtn, restart, playBtn, modeSeg, handSeg, speedGrp, viewBtn, loopBtn, metBtn, recBtn, devBtn, moreBtn); transport.replaceChildren(); }
     else if (s === 'narrow') { top.replaceChildren(backBtn, title, devBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, viewSeg, extra); }
     else { top.replaceChildren(backBtn, title, viewSeg, devBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, extra); }
   }
@@ -136,9 +142,9 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
         break;
       case 'speed': showState(); break;
       // Before a wait the last notes may end by themselves. Otherwise nothing sounds across the jump.
-      case 'seek': if (e.resting) voice.finish(); else { voice.cut(); pedalNow(); } sheet.update(session.tick, false); break;
+      case 'seek': if (!e.looped) cutTake(); if (e.resting) voice.finish(); else { voice.cut(); pedalNow(); } sheet.update(session.tick, false); break;
       case 'rested': voice.cut(); pedalNow(); break;
-      case 'ended': voice.finish(); stopClock(); showState(); if (!lesson && session.settings.mode !== 'watch' && keeper.total) resultsPanel(); break;
+      case 'ended': takes.end(performance.now()); voice.finish(); stopClock(); showState(); if (!lesson && session.settings.mode !== 'watch' && keeper.total) resultsPanel(); break;
     }
   }
   /** Starting in the middle of a held pedal: the piano has to hold it too. */
@@ -160,13 +166,14 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     if (touch) { byTouch = true; sound.unlock(); voice.play(p, v, performance.now(), 0); }
     slipped = false; struck = p; log.source = source(touch);
     const n = log.noteOn(p, v, at);
+    if (performing() && session.playing && !session.restLeft && !lesson) takes.key(p, v, at, n, session.sec);
     // Trills and extra notes are part of performing, so there only a real slip turns red.
     const judged = performing() ? slipped : session.playing && session.settings.mode !== 'watch' && !session.countingIn && !session.restLeft;
     fall.held.set(p, n ? (n.hand as 'R' | 'L') : judged && !chordAlready(p) ? (mic.state === 'on' && !midi.names.length && !touch ? 'free' : 'wrong') : 'free');
   };
   const chordAlready = (p: number) => { const h = fall.held.get(p); return h === 'R' || h === 'L'; };
-  const release = (p: number, at = performance.now()) => { log.noteOff(p, at); fall.held.delete(p); };
-  input.to = { on: (p, v, t) => take(p, v, t), off: (p, t) => release(p, t), pedal: (down, t) => { log.pedal(down, t); fall.foot = { down, at: performance.now() }; } };
+  const release = (p: number, at = performance.now()) => { log.noteOff(p, at); takes.up(p, at); fall.held.delete(p); };
+  input.to = { on: (p, v, t) => take(p, v, t), off: (p, t) => release(p, t), pedal: (down, t) => { log.pedal(down, t); fall.foot = { down, at: performance.now() }; }, foot: (f, v, t) => takes.foot(f, v, t) };
 
   // Touch: keys play, one finger on the notes scrubs, two zoom and slide, a tap on a still note edits it.
   interface Touch { /** Began on the keys, so it plays. */ keys: boolean; key: number | null; x: number; y: number; moved: boolean; /** Was part of a two-finger move, so it does nothing more until it is lifted. */ spent: boolean; sec: number; startY: number; at: number; played: boolean }
@@ -238,16 +245,42 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   }
   let toldConnect = false, toldPerform = false;
   function stopClock() { if (startedAt) { const ms = performance.now() - startedAt; playedMs += ms; addPractice(ms); startedAt = 0; } native('awake', { on: false }); save(); }
-  function stop() { session.pause(); voice.quiet(); fall.sounding.clear(); stopClock(); showState(); }
+  function stop() { session.pause(); takes.pause(performance.now()); voice.quiet(); fall.sounding.clear(); stopClock(); showState(); }
   function seek(t: number) { away = false; voice.quiet(); fall.sounding.clear(); session.seek(t); if (!session.settings.loop && t === 0) newRun(); }
   function newRun() { log.clear(); keeper = new ScoreKeeper(session.bars, prog.bars); fall.clearMarks(); sheet.clearMarks(); live.textContent = ''; }
-  function set(p: Parameters<PracticeSession['update']>[0]) { session.update(p); showState(); mapDirty = true; save(); }
+  function set(p: Parameters<PracticeSession['update']>[0]) { if (p.hands && p.hands !== session.settings.hands) cutTake(); session.update(p); showState(); mapDirty = true; save(); }
   function setMode(m: Mode) {
-    newRun(); voice.quiet(); set({ mode: m }); pedalNow();
+    cutTake(); if (m !== 'perform') takes.on = false; newRun(); voice.quiet(); set({ mode: m }); pedalNow();
     if (m === 'perform' && !toldPerform) { toldPerform = true; toast(mic.state === 'on' && !midi.names.length ? 'Play at your own speed and the notes follow you. By sound this works best with clear, calm pieces.' : 'Play at your own speed and the notes follow you. Only the right notes count.', 5000); }
   }
   function speed(v: number) { set({ speed: v }); }
   function stepSpeed(d: number) { const s = session.settings.speed; const next = d > 0 ? SPEEDS.find(x => x > s + 0.001) : [...SPEEDS].reverse().find(x => x < s - 0.001); if (next) speed(next); }
+  // ---- keeping what is performed
+  let toldRecord = false;
+  /** On: every time through the piece is kept. Tapped again: the one so far is kept, and that is it. */
+  function record() {
+    if (!takes.on) {
+      const heard = session.playing && takes.count; if (!heard) takes.clear();
+      takes.on = true;
+      if (!session.playing) start(); else showState();
+      if (heard) toast('Recording, with what you just played in it.', 3500);
+      else if (!toldRecord) toast('Recording. Every take is kept in your songs until you tap Record again.', 5000);
+      toldRecord = true; return;
+    }
+    stop(); const s = takes.save(performance.now());
+    if (s) { const name = takeCard(s, () => close()), close = sheetPanel('Your take is kept', [name.el], name.save); } else toast('Recording is off.');
+    takes.cut(performance.now(), true); takes.on = false; showState();
+  }
+  /** The player goes elsewhere, so the next key begins a new take. */
+  function cutTake() { const was = takes.cut(performance.now()); if (was) toast(was === 'kept' ? 'That take is in your songs.' : 'That was a false start, so it is not kept.', 2500); }
+  /** A take just kept: its name, and what to do with it. */
+  function takeCard(s: StoredSong, close: () => void): { el: HTMLElement; save(): void } {
+    const name = nameField(s), to = (how: Partial<OpenSong>) => { name.save(); close(); goTo({ id: s.id, song: loadStored(s), back: { id: open.id, song: open.song, shift }, ...how }); };
+    const el = h('section.take', h('p', 'In your songs as'), name.el,
+      h('div.two', h('button.ghost', { type: 'button', onclick: () => to({ play: true }) }, icon('play', 18), 'Listen'), h('button.ghost', { type: 'button', onclick: () => to({ coach: true }) }, icon('coach', 19), 'Ask the coach')),
+      h('button.wide.quiet', { type: 'button', onclick: () => { name.drop(); void dropSong(s.id); if (takes.stored === s) takes.clear(); el.replaceChildren(h('p', 'This take is gone.')); } }, 'Do not keep it'));
+    return { el, save: () => name.save() };
+  }
   function toggleLoop() {
     if (session.settings.loop) { session.update({ loop: null }); }
     else { const i = Math.max(0, session.bars.findIndex(b => b.end > session.tick + 1)); session.update({ loop: { from: session.bars[i].start, to: session.bars[Math.min(session.bars.length - 1, i + 3)].end } }); }
@@ -288,6 +321,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     playBtn.replaceChildren(icon(session.playing ? 'pause' : 'play', 28)); playBtn.setAttribute('aria-label', session.playing ? 'Pause' : 'Play');
     showSpeed();
     handSeg.set(s.hands); modeSeg.set(s.mode);
+    metBtn.hidden = performing() && !lesson; recBtn.hidden = !metBtn.hidden; recBtn.setAttribute('aria-pressed', String(takes.on)); recBtn.setAttribute('aria-label', takes.on ? 'Stop recording' : 'Record this piece'); recBtn.lastChild!.textContent = takes.on ? 'Recording' : 'Record';
     loopBtn.setAttribute('aria-pressed', String(!!s.loop)); metBtn.setAttribute('aria-pressed', String(s.metronome));
     placeGrips(); loops.show(lesson ? null : s.loop, session.bars, s.loopRest);
   }
@@ -298,7 +332,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
 
   function load(s: Song) {
     const { settings: st } = session, tick = session.tick;
-    unwire(); log.stop(); known = null; song = s; open.song = s; keys = songKeys(s);
+    cutTake(); unwire(); log.stop(); known = null; song = s; open.song = s; keys = songKeys(s);
     session = new PracticeSession(s, { ...st, loop: st.loop && st.loop.to <= s.endTick ? st.loop : null }); log = new Take(session, source(byTouch)); unwire = wire();
     keeper = new ScoreKeeper(session.bars, prog.bars);
     fall.setSong(s, session); sheet.setSong(s, session); session.seek(tick); look(); showState();
@@ -361,14 +395,18 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     const d = listen(), good = firstPraise(d);
     const before = prog.runs.slice(0, -1).filter(r => r.hands === sum.hands && r.mode === sum.mode), best = Math.max(0, ...before.map(r => r.accuracy));
     const pct = Math.round(sum.accuracy * 100);
+    // A good one can still be kept when nobody thought of recording it.
+    const take = h('div.taken'); let name: { save(): void } | null = null;
+    const card = (st: StoredSong | null) => { if (!st) return; const c = takeCard(st, () => close()); name = c; take.replaceChildren(c.el); };
+    if (performing()) { if (takes.stored) card(takes.stored); else if (takes.done) take.append(h('button.ghost.wide', { type: 'button', onclick: () => card(takes.save(performance.now())) }, icon('record', 18), 'Keep this take')); }
     const close = sheetPanel(sum.stars === 3 ? 'Beautiful' : sum.stars === 2 ? 'Nicely played' : sum.stars === 1 ? 'Getting there' : 'A first pass', [
       h('div.score', h('div.bigstars', ...[1, 2, 3].map(i => { const x = icon('star', 44); if (i > sum.stars) x.classList.add('off'); return x; })), h('b', `${pct}%`), h('span', best && pct > Math.round(best * 100) ? `Your best so far, up from ${Math.round(best * 100)}%` : `${sum.hit} of ${sum.total} notes`)),
       h('dl.facts', ...([['Longest streak', String(sum.bestStreak)], s.mode === 'flow' ? ['Early / late', `${sum.early} / ${sum.late}`] : ['Wrong keys', String(sum.wrong)], s.mode === 'flow' ? ['Average offset', `${Math.round(sum.meanOffMs)} ms`] : [performing() ? 'Your usual speed' : 'Speed', `${Math.round(sum.speed * 100)}%`]] as [string, string][]).flatMap(([a, b]) => [h('dt', a), h('dd', b)])),
-      ...(curve ? [curve] : []),
+      ...(curve ? [curve] : []), take,
       good ? h('p.praise', good) : h('i'),
       ...advice(d, () => close(), performing() ? 'No weak spots left in the notes.' : 'No weak spots at this speed. Try it a little faster.'),
       h('div.two', h('button.ghost', { onclick: () => { close(); seek(0); } }, 'Close'), h('button.primary', { onclick: () => { close(); seek(0); newRun(); start(); } }, 'Play again')),
-    ]);
+    ], () => name?.save());
   }
 
   // ---- the coach
@@ -437,7 +475,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   }
   function runSteps(plan: Lesson, i: number, o: { at(n: number): void; passed?(n: number): void; end(): void }, restore?: Partial<PracticeSettings>) {
     const was = { mode: session.settings.mode, hands: session.settings.hands, speed: session.settings.speed, playOther: session.settings.playOther, metronome: session.settings.metronome, countInBeats: session.settings.countInBeats, loop: session.settings.loop, loopRest: session.settings.loopRest, ramp: session.settings.ramp, ...restore };
-    lesson?.stop(); stop(); wasBefore = was;
+    lesson?.stop(); stop(); cutTake(); takes.on = false; wasBefore = was;
     const run = (lesson = new LessonRunner(session, plan, e => {
       const need = plan.steps[Math.min(plan.steps.length - 1, Math.max(0, run?.index ?? 0))].rounds ?? 1;
       const pct = (v: number) => `${Math.round(v * 100)}%`, rise = (v: number, to: number) => (v < to - 0.001 ? `${pct(v)}, up to ${pct(to)}` : pct(v));
@@ -514,7 +552,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     const now = performance.now();
     session.advance(now);
     const left = session.restLeft; if (left || resting) { resting = left > 0; live.className = 'live'; live.textContent = left ? `${lesson ? 'Ready in' : 'Again in'} ${Math.ceil(left)}` : ''; }
-    if (performing() && now - lastSpeed > 300) { lastSpeed = now; showSpeed(); }
+    if (performing() && now - lastSpeed > 300) { lastSpeed = now; showSpeed(); takes.tick(now); }
     if (mic.state === 'on') hearing.expect(session.playing && session.settings.mode !== 'watch' ? session.expectedSoon(session.settings.mode === 'wait' || performing() ? 0 : 0.1 + settings.windowMs / 1000).map(n => n.pitch) : []);
     if (settings.view !== 'sheet') {
       if (settings.chords && now - lastChord > 90) { lastChord = now; const t = session.tick + 1, k = nameKey(() => keyAt(keys, t)); fall.chord = chordName(song.notes.filter(n => n.hand && n.start <= t && n.start + n.dur > t).map(n => n.pitch), k.fifths, k.minor); } else if (!settings.chords) fall.chord = '';
@@ -537,6 +575,6 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   if (prog.lastTick > 0 && prog.lastTick < song.endTick * 0.97) session.seek(prog.lastTick);
   sound.setVolume(settings.volume);
   showDev(); showState();
-  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); if (open.play) { open.play = false; session.seek(0); start(); } if (open.fix) { const f = open.fix; open.fix = undefined; fix(f); } });
-  return { el, leave() { stop(); alive = false; cancelAnimationFrame(raf); lesson?.stop(); log.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
+  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); if (open.play) { open.play = false; session.seek(0); start(); } if (open.fix) { const f = open.fix; open.fix = undefined; fix(f); } if (open.coach) { open.coach = false; coachPanel(); } });
+  return { el, busy: () => (takes.on && session.playing && takes.count ? 'Your recording goes on.' : ''), leave() { stop(); if (takes.cut(performance.now(), true) === 'kept') toast('Your take is in your songs.'); alive = false; cancelAnimationFrame(raf); lesson?.stop(); log.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
 }

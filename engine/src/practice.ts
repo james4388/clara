@@ -75,8 +75,8 @@ export type PracticeEvent =
   | { type: 'resumed' }
   | { type: 'loop'; pass: number; clean: boolean; speed: number }
   | { type: 'speed'; speed: number }
-  /** `resting`: a loop went back to its start and waits there, so the last notes may ring out. */
-  | { type: 'seek'; tick: number; resting?: boolean }
+  /** `looped`: a loop went back to its start by itself. `resting`: it waits there, so the last notes may ring out. */
+  | { type: 'seek'; tick: number; resting?: boolean; looped?: boolean }
   /** The wait between two rounds of a loop begins, and is over. */
   | { type: 'rest'; seconds: number }
   | { type: 'rested' }
@@ -216,12 +216,12 @@ export class PracticeSession {
   }
 
   seek(tick: number): void { this.jump(tick, false); }
-  private jump(tick: number, resting: boolean) {
+  private jump(tick: number, resting: boolean, looped = false) {
     this.pos = this.tempo.toSec(Math.max(0, Math.min(tick, this.song.endTick)));
     this.waiting = false;
     this.countIn = this.rest = 0;
     this.rebuild();
-    this.emit({ type: 'seek', tick: this.tick, resting });
+    this.emit({ type: 'seek', tick: this.tick, resting, looped });
   }
   private endRest() { if (this.rest > 0) { this.rest = 0; this.emit({ type: 'rested' }); } }
   /** A right first note ends the wait early. What Clara would have played before it is left out. */
@@ -319,7 +319,7 @@ export class PracticeSession {
       if (this.settings.ramp && mode !== 'watch' && mode !== 'perform' && clean && this.passTotal && speed < this.settings.rampTo) this.update({ speed: Math.min(this.settings.rampTo, Math.round((speed + this.settings.rampStep) * 100) / 100) });
       this.passMiss = this.passTotal = 0;
       const rest = this.settings.loopRest;
-      this.jump(loop.from, rest > 0);
+      this.jump(loop.from, rest > 0, true);
       this.emit({ type: 'loop', pass: this.pass, clean, speed: this.settings.speed });
       // A listener may have moved on (the lesson runner does).
       if (!this.playing || this.settings.loop !== loop) return;
