@@ -27,15 +27,31 @@
                 <data android:mimeType="audio/midi" />
                 <data android:mimeType="audio/x-midi" />
                 <data android:mimeType="audio/mid" />
+                <data android:mimeType="audio/x-mid" />
+                <data android:mimeType="application/midi" />
+                <data android:mimeType="application/x-midi" />
                 <data android:mimeType="application/vnd.recordare.musicxml" />
                 <data android:mimeType="application/vnd.recordare.musicxml+xml" />
             </intent-filter>
+            <!-- Some apps do not know what a MIDI file is. Then its name has to say it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:host="*" android:mimeType="application/octet-stream" />
+                <data android:pathSuffix=".mid" />
+                <data android:pathSuffix=".MID" />
+                <data android:pathSuffix=".midi" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="audio/midi" />
                 <data android:mimeType="audio/x-midi" />
                 <data android:mimeType="audio/mid" />
+                <data android:mimeType="audio/x-mid" />
+                <data android:mimeType="application/midi" />
+                <data android:mimeType="application/x-midi" />
                 <data android:mimeType="application/vnd.recordare.musicxml" />
                 <data android:mimeType="application/vnd.recordare.musicxml+xml" />
             </intent-filter>

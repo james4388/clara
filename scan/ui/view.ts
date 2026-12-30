@@ -1,6 +1,7 @@
 /** Taking and choosing photos, checking each one at once, and reading them into a song. */
 import { DEVICE, native } from '../../app/src/platform.ts';
 import { h, icon, sheetPanel, toast } from '../../app/src/dom.ts';
+import type { View } from '../../app/src/dom.ts';
 import { loadStored } from '../../app/src/library.ts';
 import type { OpenSong } from '../../app/src/library.ts';
 import { putSong } from '../../app/src/store.ts';
@@ -46,7 +47,7 @@ export function askForReader(then: () => void): void {
   ask();
 }
 
-export function scanView(back: () => void, check: (s: OpenSong) => void): { el: HTMLElement; leave(): void } {
+export function scanView(back: () => void, check: (s: OpenSong) => void): View {
   const shots: Shot[] = []; let at = -1, busy = false, gone = false, replace = -1;
   const name = h('input.name', { type: 'text', maxlength: 60, placeholder: 'Name of the piece', 'aria-label': 'Name of the piece', autocomplete: 'off', enterkeyhint: 'done' }); name.addEventListener('keydown', e => { if (e.key === 'Enter') name.blur(); });
   const camera = h('input', { type: 'file', accept: 'image/*', capture: 'environment', class: 'hide', 'aria-label': 'Take a photo' }), files = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hide', 'aria-label': 'Choose pictures' });
@@ -121,7 +122,7 @@ export function scanView(back: () => void, check: (s: OpenSong) => void): { el: 
   }
   draw();
   void ready();
-  return { el, leave() { gone = true; stop(); } };
+  return { el, busy: () => (busy || shots.length ? 'Finish this scan first, then open it from there.' : ''), leave() { gone = true; stop(); } };
 }
 
 /** The pages as one song, with the way back to the photos. */

@@ -46,6 +46,8 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -73,6 +75,7 @@ public final class MainActivity extends Activity {
     private byte[] saving;
     private Uri photo;
     private final List<JSONObject> waiting = new ArrayList<JSONObject>();
+    private final ExecutorService reading = Executors.newSingleThreadExecutor();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -130,7 +133,7 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); open(intent); }
     @Override protected void onStart() { super.onStart(); web.onResume(); if (micPaused) { micPaused = false; mic.start(); } midi.reconnect(); }
     @Override protected void onStop() { if (mic.running()) { micPaused = true; mic.stop(); } web.onPause(); super.onStop(); }
-    @Override protected void onDestroy() { if (picker != null) picker.close(); mic.stop(); midi.close(); if (scan != null) scan.close(); frame.removeAllViews(); web.destroy(); web = null; super.onDestroy(); }
+    @Override protected void onDestroy() { if (picker != null) picker.close(); mic.stop(); midi.close(); if (scan != null) scan.close(); reading.shutdown(); frame.removeAllViews(); web.destroy(); web = null; super.onDestroy(); }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) fill(); }
     @SuppressWarnings("deprecation") @Override public void onBackPressed() { if (ready) send(message("back")); else super.onBackPressed(); }
 
@@ -228,21 +231,31 @@ public final class MainActivity extends Activity {
 
     // ---- files
 
+    /** Song files from another app: opened with Clara, or shared to it. The page is told how many of the same lot are still to come. */
     private void open(Intent intent) {
-        if (intent == null) return;
-        Uri uri = null;
-        if (Intent.ACTION_VIEW.equals(intent.getAction())) uri = intent.getData();
-        else if (Intent.ACTION_SEND.equals(intent.getAction())) uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
-        if (uri == null || !"content".equals(uri.getScheme())) return;
-        final Uri from = uri;
-        new Thread(new Runnable() {
+        // Coming back through the list of recent apps brings the old request along. That one was answered.
+        if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        final List<Uri> files = songs(intent);
+        if (files.isEmpty()) return;
+        reading.execute(new Runnable() {
             @Override public void run() {
-                try {
-                    final JSONObject m = put(put(message("open"), "name", nameOf(from)), "data", Base64.encodeToString(read(from), Base64.NO_WRAP));
+                for (int i = 0; i < files.size(); i++) {
+                    final JSONObject m = put(put(message("open"), "name", nameOf(files.get(i))), "left", files.size() - 1 - i);
+                    try { put(m, "data", Base64.encodeToString(read(files.get(i)), Base64.NO_WRAP)); } catch (IOException | RuntimeException e) { /* without data the page says that it could not be opened */ }
                     main.post(new Runnable() { @Override public void run() { if (ready) send(m); else waiting.add(m); } });
-                } catch (final IOException | RuntimeException e) { main.post(new Runnable() { @Override public void run() { Toast.makeText(MainActivity.this, "That file could not be opened.", Toast.LENGTH_LONG).show(); } }); }
+                }
             }
-        }).start();
+        });
+    }
+    @SuppressWarnings("deprecation") private static List<Uri> songs(Intent intent) {
+        List<Uri> all = new ArrayList<Uri>();
+        try {
+            if (Intent.ACTION_VIEW.equals(intent.getAction())) all.add(intent.getData());
+            else if (Intent.ACTION_SEND.equals(intent.getAction())) all.add((Uri) intent.getParcelableExtra(Intent.EXTRA_STREAM));
+            else if (Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) { List<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (many != null) all.addAll(many); }
+            for (int i = all.size() - 1; i >= 0; i--) if (all.get(i) == null || !"content".equals(all.get(i).getScheme())) all.remove(i);
+        } catch (RuntimeException e) { all.clear(); /* another app may put anything in there */ }
+        return all;
     }
     private byte[] read(Uri uri) throws IOException {
         try (InputStream in = getContentResolver().openInputStream(uri)) {

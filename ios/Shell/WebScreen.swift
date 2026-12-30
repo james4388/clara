@@ -6,11 +6,18 @@ import WebKit
 /// Shows the app's page and carries messages between it and the device.
 /// The page is served from a private address, so its saved songs and progress stay put between launches.
 struct WebScreen: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> WebController { WebController() }
+    let files: FileDoor
+
+    func makeUIViewController(context: Context) -> WebController {
+        let controller = WebController()
+        controller.files = files
+        return controller
+    }
     func updateUIViewController(_ controller: WebController, context: Context) {}
 }
 
 final class WebController: UIViewController, WKScriptMessageHandler, WKURLSchemeHandler, WKUIDelegate, WKNavigationDelegate {
+    var files: FileDoor?
     private var web: WKWebView!
     private let midi = MidiPort()
     private let audio = AudioBox()
@@ -35,6 +42,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
         view.addSubview(web)
         web.load(URLRequest(url: URL(string: "clara://app/index.html")!))
 
+        files?.send = { [weak self] message in self?.send(message) }
         scan.send = { [weak self] message in self?.send(message) } // scan
         midi.onEvent = { [weak self] status, d1, d2, ago in
             self?.send(["type": "midi", "d": [Int(status), Int(d1), Int(d2)], "ago": ago])
@@ -56,6 +64,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
         case "hello":
             send(["type": "hello", "version": "0.1", "device": UIDevice.current.systemVersion])
             midi.start()
+            files?.pageIsReady()
         case "bluetooth": showBluetooth()
         case "midi.out": midi.send((m["bytes"] as? [NSNumber] ?? []).map { $0.uint8Value })
         case "mic.start": audio.startMic()
@@ -127,6 +136,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
     /// The system may take the page's memory back. Starting over beats a blank screen.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         midi.send([0xb0, 64, 0, 0xb0, 123, 0]) // nothing is left to end the notes
+        files?.pageIsGone()
         web.load(URLRequest(url: URL(string: "clara://app/index.html")!))
     }
 }

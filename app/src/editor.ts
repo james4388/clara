@@ -3,6 +3,7 @@ import { Editor, PracticeSession, autoFinger, buildBars, noteLabel, pedalSpans, 
 import type { Hand, Note, Song } from '../../engine/src/index.ts';
 import { input, onTheme, palette, sound, voice } from './app.ts';
 import { h, icon, segmented, toast } from './dom.ts';
+import type { View } from './dom.ts';
 import { FONT, isBlack } from './fall.ts';
 import type { EditorGuide } from './extras.ts';
 import type { OpenSong } from './library.ts';
@@ -11,7 +12,7 @@ import { songTimes } from '../../engine/src/index.ts';
 
 type Tool = 'pan' | 'select' | 'add';
 
-export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong) => void, guide: EditorGuide | null = null): { el: HTMLElement; leave(): void } {
+export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong) => void, guide: EditorGuide | null = null): View {
   const song: Song = structuredClone(open.song);
   const ed = new Editor(song);
   const { ppq } = song;
@@ -238,5 +239,5 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
     goTo(t) { x0 = Math.max(0, t * sx - 24); const near = song.notes.filter(n => n.hand && n.start >= t && n.start < t + ppq * 4); if (near.length) y0 = (108 - near.reduce((a, n) => a + n.pitch, 0) / near.length) * sy - (H - RULER) / 2; draw(); },
   });
   showActs();
-  return { el, leave() { guide?.leave(); stopPlay(); ro.disconnect(); off(); removeEventListener('keydown', onKey); input.to = null; } };
+  return { el, busy: () => (ed.dirty ? 'Save your changes here first, then open it from there.' : ''), leave() { guide?.leave(); stopPlay(); ro.disconnect(); off(); removeEventListener('keydown', onKey); input.to = null; } };
 }

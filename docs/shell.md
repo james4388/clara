@@ -50,7 +50,7 @@ A file input that takes images opens the camera, or the picture list.
 | `midi` | `d` (three bytes), `ago` (ms) | A key, pedal or other channel message, and how long ago it happened |
 | `mic` | `rate`, `pcm` (base64, 16-bit, one channel) | A block of about 1,000 samples |
 | `micState` | `state` (`on`, `off`, `denied`, `failed`), `headphones`, `error` | |
-| `open` | `name`, `data` (base64) | A song file handed over by another app |
+| `open` | `name`, `data` (base64), `left` | A song file handed over by another app. Without `data` it could not be read. `left` is how many of the same lot are still to come: one file opens as a song, several go into the list. A shell keeps these until the page has said `hello` |
 | `scan` | `ready` | |
 | `scanGet` | `got` (bytes), then `done` or `error` | |
 | `scanDone` | `id`, and the answer or `error` | |

@@ -10,7 +10,8 @@ export type NativeMsg =
   | { type: 'devices'; inputs: string[]; outs?: number }
   | { type: 'mic'; rate: number; pcm: string }
   | { type: 'micState'; state: 'on' | 'off' | 'denied' | 'failed'; headphones: boolean; error?: string }
-  | { type: 'open'; name: string; data: string }
+  /** A song file from another app. Without `data` it could not be read. `left`: how many of the same lot are still to come. */
+  | { type: 'open'; name: string; data?: string; left?: number }
   /** Android's back gesture. */
   | { type: 'back' };
 

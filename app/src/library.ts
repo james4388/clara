@@ -1,6 +1,7 @@
 import { autoFinger, autoPedal, readMidi, readMusicXmlFile, songLevel, songTimes, writeMidi } from '../../engine/src/index.ts';
 import type { Song, Spot } from '../../engine/src/index.ts';
 import { DATA, voice, hearing, keepSettings, midi, mic, onDevices, settings, sound, startMic } from './app.ts';
+import { sameFile } from './arrive.ts';
 import { h, icon, segmented, sheetPanel, toast } from './dom.ts';
 import type { ScanPart } from './extras.ts';
 import { DEVICE, can, fromB64 } from './platform.ts';
@@ -16,17 +17,22 @@ type Go = (s: OpenSong) => void;
 let lastId = 0;
 /** The time, or the next free number after it: small files opened together come in within the same millisecond. */
 const newSongId = () => 'my-' + (lastId = Math.max(lastId + 1, Date.now())).toString(36);
-/** Reads any song file into the library. */
-export async function importFile(name: string, data: Uint8Array): Promise<StoredSong> {
-  const base = name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+/** Reads any song file into the library. A file that is there already gives the song it became, with its name and progress. */
+export async function importFile(name: string, data: Uint8Array, have?: StoredSong[]): Promise<StoredSong> {
+  const base = name.normalize().replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
   const xml = /\.(mxl|musicxml|xml)$/i.test(name) || data[0] === 0x50 || data[0] === 0x3c;
   let song: Song;
   if (xml) { song = await readMusicXmlFile(data); if (song.title === 'Untitled') song.title = base; }
   else song = readMidi(data, { title: base });
   if (!song.notes.some(n => n.hand)) throw new Error('No piano notes were found in this file.');
   const { tempo } = songTimes(song);
-  const st: StoredSong = { id: newSongId(), title: song.title, composer: song.composer, data: xml ? writeMidi(song, { fingering: song.notes.some(n => n.fingerSource === 'file') }) : data, added: Date.now(), seconds: tempo.toSec(song.endTick), hasFingers: song.notes.some(n => n.fingerSource === 'file') };
+  const kept = xml ? writeMidi(song, { fingering: song.notes.some(n => n.fingerSource === 'file') }) : data;
+  have ??= await listSongs();
+  const old = sameFile(have, kept);
+  if (old) return old;
+  const st: StoredSong = { id: newSongId(), title: song.title, composer: song.composer, data: kept, added: Date.now(), seconds: tempo.toSec(song.endTick), hasFingers: song.notes.some(n => n.fingerSource === 'file') };
   await putSong(st);
+  have.push(st);
   return st;
 }
 
@@ -82,9 +88,9 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
   const mineHead = h('h2'), listHead = h('h2'), nothing = h('p.nothing', { role: 'status' }), more = h('div.moresongs', { 'aria-hidden': true }), results = h('div.found', nothing, mineHead, mine, more, listHead, list);
   const pick = h('input', { type: 'file', multiple: true, accept: '.mid,.midi,.kar,.rmi,.mxl,.musicxml,.xml,audio/midi,audio/x-midi,application/octet-stream', class: 'hide', 'aria-label': 'Choose song files' });
   pick.addEventListener('change', async () => {
-    let last: StoredSong | null = null;
+    let last: StoredSong | null = null; const have = await listSongs();
     for (const f of [...(pick.files ?? [])]) {
-      try { last = await importFile(f.name, new Uint8Array(await f.arrayBuffer())); } catch (e) { toast(`${f.name}: ${(e as Error).message}`, 5000); }
+      try { last = await importFile(f.name, new Uint8Array(await f.arrayBuffer()), have); } catch (e) { toast(`${f.name}: ${(e as Error).message}`, 5000); }
     }
     const many = (pick.files?.length ?? 0) > 1;
     pick.value = '';

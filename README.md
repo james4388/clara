@@ -25,7 +25,7 @@ A moving 3D hand shows each way of playing, from pressing one key to octaves, at
 | `engine/` | Files, hands, fingering, sheet layout, practice rules, coaching, editing, note listening | nothing |
 | `app/` | The screens: song list, player, editor, lessons, settings, and the 3D hand (`motion.ts` moves it from any notes with fingers, `moves.ts` lists the movements) | `engine/`, VexFlow for drawing notes on staves |
 | `lessons/` | The nine levels: texts, exercises and tunes as plain data, checked bar by bar by a test | `engine/` |
-| `ios/Shell/` | A small Swift shell: Bluetooth and cable MIDI, microphone, piano sound, share sheet | the built page |
+| `ios/Shell/` | A small Swift shell: Bluetooth and cable MIDI, microphone, piano sound, share sheet, files from other apps | the built page |
 | `android/` | The same shell for Android, in Java: Bluetooth and cable MIDI, microphone, opening and saving files | the built page |
 | `scan/` | Scanning sheet music. A part of its own, with [its own licence](scan/README.md), that can be deleted | hooks in `app/`, its result is MusicXML |
 | `tools/` | Build, a local server, and the scripts that measured the engine | |

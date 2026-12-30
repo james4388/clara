@@ -3,6 +3,7 @@ import { PracticeSession, Recorder, emptySong, songTimes, splitHands, writeMidi 
 import type { Note, PlayedNote } from '../../engine/src/index.ts';
 import { input, mic, midi, onDevices, onTheme, palette, settings, sound, voice } from './app.ts';
 import { h, icon, onShape, sheetPanel, toast } from './dom.ts';
+import type { View } from './dom.ts';
 import { FallView } from './fall.ts';
 import { connectPanel, loadStored, nameField } from './library.ts';
 import type { OpenSong } from './library.ts';
@@ -12,7 +13,7 @@ import type { StoredSong } from './store.ts';
 
 type Played = PlayedNote & { hand?: 'R' | 'L' };
 
-export function recordView(back: () => void, listen: (s: OpenSong) => void): { el: HTMLElement; leave(): void } {
+export function recordView(back: () => void, listen: (s: OpenSong) => void): View {
   let rec = new Recorder(), on = true;
   const blank = emptySong();
   const fall = new FallView({ labels: settings.labels, keyLabels: settings.keyLabels, fingers: 'off', pedal: true, range: settings.range, zoom: settings.zoom, fifths: () => ({ fifths: 0, minor: false }) }, palette());
@@ -95,5 +96,5 @@ export function recordView(back: () => void, listen: (s: OpenSong) => void): { e
   const ro = new ResizeObserver(() => { fall.resize(); wide(); });
   showDev(); showStop(); native('awake', { on: true });
   requestAnimationFrame(() => { wide(); ro.observe(stage); frame(); });
-  return { el, leave() { finish(); alive = false; ro.disconnect(); voice.quiet(); offs.forEach(f => f()); document.removeEventListener('visibilitychange', hide); input.to = null; } };
+  return { el, busy: () => (on && rec.count ? 'Your recording goes on.' : ''), leave() { finish(); alive = false; ro.disconnect(); voice.quiet(); offs.forEach(f => f()); document.removeEventListener('visibilitychange', hide); input.to = null; } };
 }

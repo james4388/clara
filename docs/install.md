@@ -23,7 +23,8 @@ if the Mac is on an older one, update it first or get an older Xcode from Apple'
    `ios/Clara.xcodeproj`.
 2. In Xcode, open **Settings > Accounts** and add your Apple Account. A free one is enough.
 3. Click **Clara** at the top of the file list, open **Signing & Capabilities**, and choose your name under **Team**. If it
-   says the bundle identifier is taken, add a few letters to it.
+   says the bundle identifier is taken, add a few letters to it. To keep both for later updates, paste
+   `cd clara && bash tools/mac-update.sh` in Terminal once.
 4. Connect the iPad with a cable, unlock it and tap **Trust**. Choose it in the device menu at the top of Xcode.
 5. On the iPad, turn on **Settings > Privacy & Security > Developer Mode**. It restarts. The switch appears after the iPad has
    been connected to Xcode.
@@ -38,9 +39,13 @@ installs without a cable.
 ```
 git -C ~/projects/clara pull
 ```
-Your **Team** choice stays, and so do the songs and progress on the iPad. Do not delete Clara from the iPad first, because that
-does remove them. If the pull stops with a message about `project.pbxproj`, nothing was changed. Paste
-`git -C ~/projects/clara checkout ios/Clara.xcodeproj`, pull again, and choose your Team once more.
+Songs and progress on the iPad stay. Do not delete Clara from the iPad first, because that does remove them.
+
+If the pull stops with a message about `project.pbxproj`, nothing was changed. Your **Team** is written in that file, and a newer
+one wants its place. Close Xcode and paste this once. It moves your Team to a file of your own, and then brings the update in:
+```
+cd ~/projects/clara && git fetch && git show origin/main:tools/mac-update.sh | bash
+```
 
 ### Without a Mac
 
@@ -73,6 +78,16 @@ A newer `Clara.apk` installs over the old one, and songs and progress stay. It f
 processor, which is nearly all of them since 2017.
 
 The app asks for the internet permission for one thing: fetching the sheet reader, once, if you say yes. See below.
+
+## Opening MIDI files from other apps
+
+- **iPad, installed with Xcode:** tap a `.mid` file in Files. If a preview or another app opens instead, use **Share** and pick
+  Clara. Share works from Mail and other apps too. Clara run inside Swift Playground is not an app of its own to the iPad, so it is
+  not in that list: use **Open MIDI or MusicXML** in Clara there.
+- **Android:** tap the file and choose Clara, or share it to Clara.
+
+One file opens ready to play. Several go into **Your songs**. A file that is there already opens the song you have, with its name
+and progress. If you are in the middle of editing, recording or scanning, that stays on the screen and the song waits in the list.
 
 ## Scanning sheet music
 

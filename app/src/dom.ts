@@ -83,6 +83,9 @@ export function toast(text: string, ms = 3200): void {
   setTimeout(() => t.remove(), ms);
 }
 
+/** A whole screen. `busy` says why it cannot be left just now without losing something, if so. */
+export interface View { el: HTMLElement; leave(): void; busy?(): string }
+
 /** Panel over the page. Returns a function that closes it. */
 export function sheetPanel(title: string, body: Node[], onclose?: () => void): () => void {
   const close = () => { bg.remove(); onclose?.(); };

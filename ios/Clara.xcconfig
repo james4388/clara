@@ -1,0 +1,9 @@
+// Settings of the app that are easier to read here than in the project file.
+
+PRODUCT_BUNDLE_IDENTIFIER = com.james4388.clara
+
+// Joined with what Xcode writes by itself. This one has the file types that Clara opens.
+INFOPLIST_FILE = Clara-Info.plist
+
+// Your own Team, and your own identifier if you use another one. The file stays on your Mac: git leaves it alone.
+#include? "Mine.xcconfig"
