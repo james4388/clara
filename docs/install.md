@@ -86,6 +86,8 @@ The app asks for the internet permission for one thing: fetching the sheet reade
   not in that list: use **Open MIDI or MusicXML** in Clara there.
 - **Android:** tap the file and choose Clara, or share it to Clara.
 
+The last line of the song list says which Clara is installed. On the iPad it also says whether it opens MIDI files from other apps.
+
 One file opens ready to play. Several go into **Your songs**. A file that is there already opens the song you have, with its name
 and progress. If you are in the middle of editing, recording or scanning, that stays on the screen and the song waits in the list.
 

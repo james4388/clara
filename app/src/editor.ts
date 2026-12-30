@@ -1,7 +1,7 @@
 /** Note editor: time runs left to right, pitch goes up. */
 import { Editor, PracticeSession, autoFinger, buildBars, noteLabel, pedalSpans, songKeys, keyAt, writeMidi } from '../../engine/src/index.ts';
 import type { Hand, Note, Song } from '../../engine/src/index.ts';
-import { input, onTheme, palette, sound, voice } from './app.ts';
+import { input, nameKey, onTheme, palette, sound, voice } from './app.ts';
 import { h, icon, segmented, toast } from './dom.ts';
 import type { View } from './dom.ts';
 import { FONT, isBlack } from './fall.ts';
@@ -74,7 +74,7 @@ export function editorView(open: OpenSong, startTick: number, done: (s: OpenSong
         h('div.grp', b('Select all', () => song.notes.forEach(n => n.hand && sel.add(n.id))), b('Left hand', () => song.notes.forEach(n => n.hand === 'L' && sel.add(n.id))), b('Right hand', () => song.notes.forEach(n => n.hand === 'R' && sel.add(n.id)))), snap);
       return;
     }
-    const list = song.notes.filter(n => sel.has(n.id)), one = list.length === 1 ? list[0] : null, k = keyAt(keys, list[0].start);
+    const list = song.notes.filter(n => sel.has(n.id)), one = list.length === 1 ? list[0] : null, k = nameKey(() => keyAt(keys, list[0].start));
     const same = <T,>(f: (n: Note) => T) => (list.every(n => f(n) === f(list[0])) ? f(list[0]) : null);
     const hand = same(n => n.hand), fin = same(n => (n.fingerSource === 'auto' ? 0 : n.finger));
     actions.replaceChildren(

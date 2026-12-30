@@ -4,7 +4,7 @@ import { DATA, voice, hearing, keepSettings, midi, mic, onDevices, settings, sou
 import { sameFile } from './arrive.ts';
 import { h, icon, segmented, sheetPanel, toast } from './dom.ts';
 import type { ScanPart } from './extras.ts';
-import { DEVICE, can, fromB64 } from './platform.ts';
+import { DEVICE, can, fromB64, onNative, shell } from './platform.ts';
 import { SongIndex } from './search.ts';
 import { BUILT_INS } from './songs.ts';
 import type { BuiltIn } from './songs.ts';
@@ -176,13 +176,17 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
 
   const recBtn = open ? h('button.ghost', { type: 'button', onclick: () => { sound.unlock(); open.record(); } }, icon('record', 18), 'Record yourself') : null;
 
+  // Which Clara this is, and whether the iPad knows that it opens MIDI files.
+  const about = h('p.about'), tell = () => { about.textContent = `Clara ${DATA.version ?? ''}` + (shell.files === undefined ? '' : !shell.files ? '. This install is not offered for MIDI files.' : shell.mid && shell.mid !== 'public.midi-audio' ? `. This ${DEVICE} takes .mid files for ${shell.mid}.` : '. Opens MIDI files from other apps.'); };
+  const offHello = onNative(m => { if (m.type === 'hello') tell(); }); tell();
+
   const el = h('main.library',
     h('header.lib', h('div', h('h1', 'Clara'), h('p', streak > 1 ? `${streak} days in a row` : total >= 1 ? `${Math.round(total)} minutes in two weeks` : 'Pick a song, or bring your own MIDI file')), week, status),
     h('div.libacts', h('button.primary', { type: 'button', onclick: () => pick.click() }, icon('open', 20), 'Open MIDI or MusicXML'), scan && open ? scan.button(open.view, open.back, open.check) : null, recBtn, pick),
-    mark, search, learn, results);
+    mark, search, learn, results, about);
   // Sliding through what was found puts the keyboard on the screen away.
   el.addEventListener('touchmove', () => { if (document.activeElement === field) field.blur(); }, { passive: true });
-  return { el, leave: () => { here = false; grow.disconnect(); offDev(); } };
+  return { el, leave: () => { here = false; grow.disconnect(); offDev(); offHello(); } };
 }
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 

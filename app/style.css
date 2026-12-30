@@ -257,3 +257,6 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 .lessonbar .n { white-space: nowrap; } .lessonbar strong { line-height: 1.25; }
 :root[data-shape=narrow] .lessonbar { display: grid; grid-template-columns: auto 1fr auto auto; gap: 0 8px; margin: 0 8px 5px; padding: 6px 4px 6px 14px; border-radius: 18px; } :root[data-shape=narrow] .lessonbar strong { grid-column: 1 / 3; grid-row: 1; font-size: 15px; } :root[data-shape=narrow] .lessonbar .n, :root[data-shape=narrow] .lessonbar .goal { grid-row: 2; margin: 0; font-size: 14px; } :root[data-shape=narrow] .lessonbar .ghost, :root[data-shape=narrow] .lessonbar .ib { grid-row: 1 / 3; }
 :root[data-shape=narrow] .lessonbar[hidden] { display: none; }
+
+/* Which Clara this is, at the end of the song list. */
+.about { margin: 28px 0 0; text-align: center; font-size: 13px; opacity: .6; }

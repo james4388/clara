@@ -4,7 +4,8 @@
  * Both shells speak the messages in docs/shell.md, so a feature is written once, here.
  */
 export type NativeMsg =
-  | { type: 'hello'; version: string; device: string }
+  /** `files`: this install tells the device that it opens MIDI files. `mid`: what the device takes a .mid file for. Only from the iPad. */
+  | { type: 'hello'; version: string; device: string; files?: boolean; mid?: string }
   | { type: 'midi'; d: [number, number, number]; ago: number }
   /** `outs`: how many of them can be played by the app. */
   | { type: 'devices'; inputs: string[]; outs?: number }
@@ -31,6 +32,9 @@ export const DEVICE = /iPad/.test(navigator.userAgent) || (/Macintosh/.test(navi
 const listeners = new Set<(m: NativeMsg) => void>();
 (window as unknown as { claraNative: (m: NativeMsg) => void }).claraNative = m => { for (const l of listeners) l(m); };
 export const onNative = (f: (m: NativeMsg) => void) => { listeners.add(f); return () => listeners.delete(f); };
+/** What the shell said of itself. */
+export const shell: { files?: boolean; mid?: string } = {};
+onNative(m => { if (m.type === 'hello') { shell.files = m.files; shell.mid = m.mid; } });
 export function native(cmd: string, args: Record<string, unknown> = {}): void { handler?.postMessage({ cmd, ...args }); }
 
 export function toB64(b: Uint8Array): string { let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); }

@@ -62,7 +62,7 @@ final class WebController: UIViewController, WKScriptMessageHandler, WKURLScheme
         func flag(_ key: String) -> Bool { (m[key] as? NSNumber)?.boolValue ?? false }
         switch cmd {
         case "hello":
-            send(["type": "hello", "version": "0.1", "device": UIDevice.current.systemVersion])
+            send(["type": "hello", "version": "0.1", "device": UIDevice.current.systemVersion, "files": FileDoor.isListed, "mid": FileDoor.kindOfMid])
             midi.start()
             files?.pageIsReady()
         case "bluetooth": showBluetooth()

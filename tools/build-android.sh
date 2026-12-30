@@ -28,6 +28,7 @@ else
   MANIFEST=$OUT/AndroidManifest.xml; sed '/<!-- scan:/,/<!-- \/scan -->/d' $SRC/AndroidManifest.xml > $MANIFEST
 fi
 N=$(git rev-list --count HEAD) # every build of newer code installs over the older one
+grep -q "\"version\": \"0.1.$N\"" package.json || { echo "package.json should say version 0.1.$N, so that Clara shows the right one"; exit 1; }
 aapt2 compile --dir $SRC/res -o $OUT/res.zip
 aapt2 link -I "$RES" --manifest $MANIFEST --min-sdk-version 31 --target-sdk-version 35 --version-code $N --version-name 0.1.$N -A $OUT/assets --java $OUT/gen -o $OUT/base.apk $OUT/res.zip
 javac --release 8 -Xlint:-options -Xlint:deprecation -cp "$API:$OUT/ort/classes" -d $OUT/classes $(find $OUT/gen $SRC/java -name '*.java') $EXTRA

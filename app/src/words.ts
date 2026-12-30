@@ -1,15 +1,17 @@
 /** The coach's voice. The engine finds reasons and numbers, and this puts them into words. */
 import { keyAt, noteLabel, songKeys } from '../../engine/src/index.ts';
 import type { Diagnosis, DrillStep, Found, Review, HandChoice, LessonData, Praise, Song, SoundResult, Source, Spot, Strand, Whole } from '../../engine/src/index.ts';
-import { settings } from './app.ts';
+import { nameKey, settings } from './app.ts';
 
 export const HAND: Record<HandChoice, string> = { L: 'left hand', R: 'right hand', both: 'both hands' };
 export const STRAND: Record<Strand, string> = { play: 'Playing', read: 'Reading', rhythm: 'Rhythm', sound: 'Sound' };
 export const bars = (a: number, b: number) => (a === b ? `Bar ${a + 1}` : `Bars ${a + 1} to ${b + 1}`);
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-/** The name of a key where it stands in a song: F sharp in one key, G flat in another. */
-export function keyName(song: Song, pitch: number, tick: number): string { const k = keyAt(songKeys(song), tick), l = noteLabel(pitch, settings.labels === 'solfege' ? 'solfege' : 'letters', k.fifths, k.minor); return l.replace('♯', ' sharp').replace('♭', ' flat'); }
+/** A note's name for a sentence. */
+export function spoken(pitch: number, fifths = 0, minor = false): string { return noteLabel(pitch, settings.labels === 'solfege' ? 'solfege' : 'letters', fifths, minor).replace('♯♯', ' double sharp').replace('♭♭', ' double flat').replace('♯', ' sharp').replace('♭', ' flat'); }
+/** The name of a key where it stands in a song: always the same one, or F sharp in one key and G flat in another, as the settings say. */
+export function keyName(song: Song, pitch: number, tick: number): string { const k = nameKey(() => keyAt(songKeys(song), tick)); return spoken(pitch, k.fifths, k.minor); }
 const list = (a: string[]) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 const often = (s: Spot) => (s.of > 1 && s.times > 1 ? (s.times === s.of ? `, all ${s.of} times` : `, ${s.times} of ${s.of} times`) : '');
 
@@ -19,7 +21,7 @@ export function spotText(s: Spot, song: Song): string {
   const n = (p: number) => keyName(song, p, s.from), want = s.note ? n(s.note.pitch) : '', got = s.instead !== undefined ? n(s.instead) : '';
   const where = s.places && s.places > 1 ? ` at ${s.places} places` : '';
   switch (s.cause) {
-    case 'accidental': return `You played ${got} where ${want} is written${where || often(s)}.`;
+    case 'accidental': return `You played ${got} ${settings.names === 'keys' ? `instead of ${want}` : `where ${want} is written`}${where || often(s)}.`;
     case 'swap': return `You played ${got} instead of ${want}${where || often(s)}. ${where ? 'It is one habit, so mend it once.' : 'It is turning into a habit.'}`;
     case 'chord': return s.gone?.length ? `Part of the chord stayed away: ${list(s.gone.map(n))}${often(s)}.` : 'Not all notes of the chord came down.';
     case 'leap': return `It goes wrong where the hand has to jump${s.leap ? `, ${s.leap >= 12 ? 'more than an octave' : 'nearly an octave'}` : ''}. Move there earlier.`;

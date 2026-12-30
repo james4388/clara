@@ -30,7 +30,7 @@ main() {
     echo "The update did not go in, and your copy is as it was. The lines above say why."
     exit 1
   fi
-  echo "Clara is up to date. Open ios/Clara.xcodeproj in Xcode and press Run."
+  echo "Clara $(sed -nE 's/.*"version": "([0-9.]+)".*/\1/p' package.json) is ready. Open ios/Clara.xcodeproj in Xcode and press Run."
 }
 main "$@"
 exit

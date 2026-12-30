@@ -1,6 +1,6 @@
 import { LessonRunner, PracticeSession, ScoreKeeper, Take, around, autoFinger, assignParts, autoPedal, chordName, diagnose, drill, keyAt, loopHere, loopStops, nudgeLoop, planSong, songKeys, speedCurve, trouble, transpose, writeMidi } from '../../engine/src/index.ts';
 import type { Diagnosis, DrillStep, HandChoice, Lesson, Loop, LoopStep, Mode, Note, PartRole, PracticeEvent, PracticeSettings, Song, Spot, Whole } from '../../engine/src/index.ts';
-import { hearing, input, keepSettings, mic, midi, onDevices, onTheme, palette, probe, settings, sound, themeChanged, voice } from './app.ts';
+import { hearing, input, keepSettings, mic, midi, nameKey, onDevices, onTheme, palette, probe, settings, sound, themeChanged, voice } from './app.ts';
 import { curveView } from './curve.ts';
 import { h, icon, onShape, segmented, shape, sheetPanel, toast, toggleRow } from './dom.ts';
 import { FallView } from './fall.ts';
@@ -32,7 +32,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const showPedal = () => settings.pedal === 'auto' || (settings.pedal === 'file' && song.pedalSource !== 'auto');
   /** During practice: the notes are hidden, or those that fall together are tied. */
   let veil = false, ties = false;
-  const fallOpts = (): FallOptions => ({ labels: settings.labels, keyLabels: settings.keyLabels, fingers: settings.fingers, pedal: showPedal(), range: settings.range, zoom: settings.zoom, fifths: t => keyAt(keys, t), blind: veil, anchors: ties });
+  const fallOpts = (): FallOptions => ({ labels: settings.labels, keyLabels: settings.keyLabels, fingers: settings.fingers, pedal: showPedal(), range: settings.range, zoom: settings.zoom, fifths: t => nameKey(() => keyAt(keys, t)), blind: veil, anchors: ties });
   const fall = new FallView(fallOpts(), palette());
   const sheet = new SheetView();
   const live = h('div.live', { 'aria-live': 'off' });
@@ -477,6 +477,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     sheetPanel('Settings', [
       h('h3', 'Falling notes'),
       choice('Note names', [['off', 'Off'], ['letters', 'C D E'], ['octaves', 'C4 D4'], ['solfege', 'Do Re Mi']], settings.labels, v => { settings.labels = v; keep(); }),
+      choice('Name notes by', [['keys', 'Piano key'], ['song', 'Sheet music']], settings.names, v => { settings.names = v; keep(); }),
+      h('p.note', 'Piano key: every key has one name, so G is always G. Black keys are C♯, E♭, F♯, G♯ and B♭. Sheet music: names follow the key of the song, so the same G can be called F♯♯.'),
       choice('Pedal hints', [['off', 'Off'], ['file', 'From file'], ['auto', 'All']], settings.pedal, v => { settings.pedal = v; session.update({ suggestedPedal: v === 'auto' }); keep(); if (v === 'file' && song.pedalSource === 'auto') toast('This song has no pedal marks of its own.'); }),
       h('p.note', pedalNote()),
       toggleRow('Chord names', settings.chords, v => { settings.chords = v; keep(); }),
@@ -515,7 +517,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     if (performing() && now - lastSpeed > 300) { lastSpeed = now; showSpeed(); }
     if (mic.state === 'on') hearing.expect(session.playing && session.settings.mode !== 'watch' ? session.expectedSoon(session.settings.mode === 'wait' || performing() ? 0 : 0.1 + settings.windowMs / 1000).map(n => n.pitch) : []);
     if (settings.view !== 'sheet') {
-      if (settings.chords && now - lastChord > 90) { lastChord = now; const t = session.tick + 1, k = keyAt(keys, t); fall.chord = chordName(song.notes.filter(n => n.hand && n.start <= t && n.start + n.dur > t).map(n => n.pitch), k.fifths, k.minor); } else if (!settings.chords) fall.chord = '';
+      if (settings.chords && now - lastChord > 90) { lastChord = now; const t = session.tick + 1, k = nameKey(() => keyAt(keys, t)); fall.chord = chordName(song.notes.filter(n => n.hand && n.start <= t && n.start + n.dur > t).map(n => n.pitch), k.fifths, k.minor); } else if (!settings.chords) fall.chord = '';
       fall.draw(now);
       if (showAllBtn.hidden !== (fall.zoomX === 1)) showAllBtn.hidden = !showAllBtn.hidden;
     }

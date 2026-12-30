@@ -1,7 +1,7 @@
 /** Notes, sheet and keyboard for a lesson, with everything between the keys and the session. The song player has its own. */
 import { PracticeSession, Take, emptySong, keyAt, songKeys } from '../../engine/src/index.ts';
 import type { KeyEvent, PracticeEvent, PracticeSettings, See, Song, Source } from '../../engine/src/index.ts';
-import { hearing, input, mic, midi, onDevices, onTheme, palette, probe, settings, sound, voice } from './app.ts';
+import { hearing, input, mic, midi, nameKey, onDevices, onTheme, palette, probe, settings, sound, voice } from './app.ts';
 import { h, shape } from './dom.ts';
 import { FallView } from './fall.ts';
 import type { FallOptions } from './fall.ts';
@@ -50,7 +50,7 @@ export class Stage {
 
   private options(): FallOptions {
     const l = this.look, base = settings.labels === 'off' ? 'letters' : settings.labels;
-    return { labels: l.names ? base : 'off', keyLabels: l.names || settings.keyLabels, fingers: l.fingers ? 'auto' : 'off', pedal: true, range: 'fit', zoom: settings.zoom, fifths: t => keyAt(this.keys, t), blind: l.see === 'nothing' || l.see === 'sheet' };
+    return { labels: l.names ? base : 'off', keyLabels: l.names || settings.keyLabels, fingers: l.fingers ? 'auto' : 'off', pedal: true, range: 'fit', zoom: settings.zoom, fifths: t => nameKey(() => keyAt(this.keys, t)), blind: l.see === 'nothing' || l.see === 'sheet' };
   }
   private paint() { const o = this.fall.opts; this.fall.opts = { ...this.options(), reach: o.reach, keysOnly: o.keysOnly }; this.fall.pal = palette(); this.fall.layout(); this.sheet.ink = palette().ink; if (this.look.see !== 'notes' && this.keys.length) this.sheet.layout(true); }
 

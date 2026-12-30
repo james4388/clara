@@ -1,5 +1,5 @@
 /** Things every screen shares. */
-import { Listener } from '../../engine/src/index.ts';
+import { Listener, PLAIN } from '../../engine/src/index.ts';
 import type { PracticeSession } from '../../engine/src/index.ts';
 import { MidiLink, Mic, native, isNative } from './platform.ts';
 import type { KeyInput } from './platform.ts';
@@ -10,12 +10,14 @@ import { loadSettings, saveSettings } from './store.ts';
 import type { AppSettings } from './store.ts';
 import type { Palette } from './fall.ts';
 
-export interface AppData { samples: Record<string, string>; songs: Record<string, string>; /** Script of the sheet reader, in builds that have it. */ scanWorker?: string }
+export interface AppData { samples: Record<string, string>; songs: Record<string, string>; /** Script of the sheet reader, in builds that have it. */ scanWorker?: string; version?: string }
 const raw = document.getElementById('data')!.textContent!;
 export const DATA: AppData = raw.startsWith('{') ? JSON.parse(raw) : { samples: {}, songs: {} };
 
 export const settings: AppSettings = loadSettings();
 export const keepSettings = () => saveSettings(settings);
+/** The key that notes are named in. By piano key it is always the same, so G is G in every song. */
+export const nameKey = (inSong: () => { fifths: number; minor: boolean }): { fifths: number; minor: boolean } => (settings.names === 'song' ? inSong() : PLAIN);
 export const sound: Sound = makeSound(DATA.samples);
 
 /** The screen that wants keys right now. */

@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Song files handed over by other apps: tapped in Files, or sent from the share sheet.
 /// They are read one after the other, away from the screen, and wait until the page can take them.
@@ -9,6 +10,11 @@ final class FileDoor {
     private var toCome = 0
     private var ready = false
     private var waiting: [[String: Any]] = []
+
+    /// Whether this install tells the iPad that it opens files at all. The song list shows it, to find trouble with.
+    static var isListed: Bool { Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") != nil }
+    /// What the iPad takes a .mid file for. Another app may have given it a name of its own.
+    static var kindOfMid: String { UTType(filenameExtension: "mid")?.identifier ?? "" }
 
     func take(_ url: URL) {
         guard url.isFileURL else { return }

@@ -1,5 +1,5 @@
 /** A lesson on screen: one step at a time, each with a card of words, something to play, and a word about how it went. */
-import { autoFinger, buildTune, cutSong, diagnose, emptySong, finishLesson, judgeSound, makeReading, noteLabel, parsePitch, pickNote, readNote, reviewed, songTimes, steps, writeLine, atStep, finalStep } from '../../engine/src/index.ts';
+import { autoFinger, buildTune, cutSong, diagnose, emptySong, finishLesson, judgeSound, makeReading, parsePitch, pickNote, readNote, reviewed, songTimes, steps, writeLine, atStep, finalStep } from '../../engine/src/index.ts';
 import type { CourseState, HandChoice, LessonData, Mode, PracticeSettings, Song, SoundResult, Step } from '../../engine/src/index.ts';
 import { mic, midi, onDevices, settings, sound, voice } from './app.ts';
 import { h, icon } from './dom.ts';
@@ -9,10 +9,9 @@ import { staffPicture } from './staff.ts';
 import { Stage } from './stage.ts';
 import type { Look } from './stage.ts';
 import { saveCourse } from './store.ts';
-import { STRAND, firstPraise, heardBy, soundText, stepText } from './words.ts';
+import { STRAND, firstPraise, heardBy, soundText, spoken as label, stepText } from './words.ts';
 
 export interface LessonDoor { back(): void; next(l: LessonData): void; songs(): void }
-const label = (p: number) => noteLabel(p, settings.labels === 'solfege' ? 'solfege' : 'letters').replace('♯', ' sharp').replace('♭', ' flat');
 const wide = (notes: number[]): [number, number] => { let lo = Math.min(...notes), hi = Math.max(...notes); while (lo % 12) lo--; while (hi % 12 !== 11) hi++; if (hi - lo < 23) { if (lo > 48) lo -= 12; else hi += 12; } return [Math.max(21, lo), Math.min(108, hi)]; };
 
 /** `only`: just the last step of a lesson, to see whether it still works. */

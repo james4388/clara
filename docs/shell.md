@@ -45,7 +45,7 @@ A file input that takes images opens the camera, or the picture list.
 
 | type | With | Meaning |
 |---|---|---|
-| `hello` | `version`, `device` | |
+| `hello` | `version`, `device`; from the iPad also `files`, `mid` | `files`: this install is registered for MIDI files. `mid`: the type the iPad gives a `.mid` file, normally `public.midi-audio` |
 | `devices` | `inputs`, `outs` | Names of the connected pianos, and how many of them can be played by the app |
 | `midi` | `d` (three bytes), `ago` (ms) | A key, pedal or other channel message, and how long ago it happened |
 | `mic` | `rate`, `pcm` (base64, 16-bit, one channel) | A block of about 1,000 samples |

@@ -106,6 +106,14 @@ test('spelling and key', () => {
   const s = fb.emptySong(); fb.writeLine(s, 'R', 'd4:1 e4 f#4 g4 a4 b4 c#5 d5 a4 f#4 d4:4'); assert.equal(fb.songKeys(s)[0].fifths, 2);
 });
 
+test('names by piano key: one for each key, and white keys by their own letter', () => {
+  const name = (p: number, style?: fb.LabelStyle) => fb.noteLabel(p, style, fb.PLAIN.fifths, fb.PLAIN.minor), ONE = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
+  for (let p = 21; p <= 108; p++) { assert.equal(name(p), ONE[p % 12]); assert.equal(name(p, 'octaves'), ONE[p % 12] + (Math.floor(p / 12) - 1)); }
+  // A G in C sharp minor is F double sharp on paper.
+  assert.equal(fb.noteLabel(67, 'letters', 4, true), 'F♯♯'); assert.equal(name(67), 'G');
+  assert.equal(fb.chordName([48, 64, 67], 4, true), 'B♯'); assert.equal(fb.chordName([48, 64, 67], fb.PLAIN.fifths, fb.PLAIN.minor), 'C');
+});
+
 function checkScore(s: fb.Song) {
   const sc = fb.buildScore(s);
   const shown = new Set<number>();

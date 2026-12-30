@@ -74,6 +74,9 @@ export function spell(pitch: number, fifths: number, minor = false): Spelling {
   return { step, alter, octave: Math.round((pitch - alter - natural) / 12) - 1 };
 }
 
+/** Names that go with the piano and not with a song: every white key by its own letter, and C♯ E♭ F♯ G♯ B♭. */
+export const PLAIN = { fifths: 0, minor: false };
+
 const SOLFEGE: Record<string, string> = { C: 'Do', D: 'Re', E: 'Mi', F: 'Fa', G: 'Sol', A: 'La', B: 'Si' };
 export type LabelStyle = 'letters' | 'solfege' | 'octaves';
 

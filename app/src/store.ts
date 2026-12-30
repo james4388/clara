@@ -12,6 +12,8 @@ export interface AppSettings {
   view: 'fall' | 'both' | 'sheet';
   theme: 'auto' | 'ebony' | 'ivory';
   labels: 'off' | LabelStyle;
+  /** What notes are called by: the key to press, so that G is always G, or the song's key, as in sheet music, where the same key can be F double sharp. */
+  names: 'keys' | 'song';
   keyLabels: boolean;
   fingers: 'off' | 'file' | 'auto';
   pedal: 'off' | 'file' | 'auto';
@@ -29,7 +31,7 @@ export interface AppSettings {
   /** Where practice starts, as a part of full speed. */
   slowest: number;
 }
-export const APP_DEFAULTS: AppSettings = { view: 'fall', theme: 'auto', labels: 'letters', keyLabels: true, fingers: 'auto', pedal: 'auto', range: 'fit', zoom: 1, volume: 0.8, speakThroughPiano: false, pianoAsked: false, chords: false, micLevel: 0.5, windowMs: 180, loopStep: 'bar', slowest: 0.1 };
+export const APP_DEFAULTS: AppSettings = { view: 'fall', theme: 'auto', labels: 'letters', names: 'keys', keyLabels: true, fingers: 'auto', pedal: 'auto', range: 'fit', zoom: 1, volume: 0.8, speakThroughPiano: false, pianoAsked: false, chords: false, micLevel: 0.5, windowMs: 180, loopStep: 'bar', slowest: 0.1 };
 
 const mem = new Map<string, string>();
 const ls = {
