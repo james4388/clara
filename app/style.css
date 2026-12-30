@@ -50,6 +50,9 @@ h1, h2, h3, p { margin: 0; }
 .songwrap { position: relative; }
 .songwrap .more { position: absolute; top: 3px; right: 3px; color: var(--soft); }
 .songwrap .st { padding-right: 30px; }
+.songwrap.has { display: flex; flex-direction: column; } .songwrap.has .song { flex: 1; border-radius: var(--radius) var(--radius) 0 0; } .songwrap.has:not(:has(.more)) .st { padding-right: 0; }
+.takes { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); font-weight: 600; font-size: 14px; } .takes svg { color: var(--felt); flex: none; } .takes svg:last-child { margin-left: auto; color: var(--soft); } .takes:active { background: var(--raise); }
+.count { display: inline-flex; align-items: center; justify-content: center; gap: 4px; } .player .ib.count { width: auto; min-width: 44px; padding: 0 8px; } .count svg { color: var(--felt); } .count b { font-size: 15px; } .transport .count { min-height: 42px; border-radius: 21px; background: var(--panel); padding: 0 12px; }
 /* The search field stays in reach above a long list */
 .search { position: sticky; top: calc(-1 * var(--top)); z-index: 2; margin: 6px -8px 0; padding: 8px; background: var(--bg); }
 .search label { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 50px 0 15px; border-radius: 24px; background: var(--panel); color: var(--soft); cursor: text; } .search label:focus-within { box-shadow: 0 0 0 2px var(--L); } .search label svg { flex: none; }

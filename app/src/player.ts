@@ -14,7 +14,8 @@ import { DEVICE, native, saveFile } from './platform.ts';
 import { reviewPanel } from './review.ts';
 import { source } from './stage.ts';
 import type { StoredSong } from './store.ts';
-import { addPractice, carryParts, dropSong, isRecording, loadProgress, putSong, putTake, saveProgress } from './store.ts';
+import { addPractice, carryParts, allTakes, dropSong, isRecording, listSongs, loadProgress, putSong, putTake, saveProgress } from './store.ts';
+import { takesPanel, takesText } from './takelist.ts';
 import { Takes } from './takes.ts';
 import { bars as barName, drillTitle, firstPraise, heardBy, spotText, spotTitle, wholeText } from './words.ts';
 
@@ -29,7 +30,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   let log = new Take(session, source());
   let byTouch = false;
   /** What is played in Perform, for keeping. */
-  const takes = new Takes(() => ({ of: isRecording({ id: open.id, composer: song.composer }) ? '' : copied ? 'my-' + open.id : open.id, title: song.title, hands: session.settings.hands, shift, pedal: midi.names.length > 0 && midi.hasPedal }), putTake, newSongId);
+  const takes = new Takes(() => ({ of: isRecording({ id: open.id, composer: song.composer }) ? '' : copied ? 'my-' + open.id : open.id, title: song.title, hands: session.settings.hands, shift, pedal: midi.names.length > 0 && midi.hasPedal }), (s, i) => { putTake(s, i); void findTakes(); }, newSongId);
   let keys = songKeys(song);
   let lesson: LessonRunner | null = null;
   let shift = open.shift ?? 0;
@@ -63,12 +64,23 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     h('button.ib', { 'aria-label': 'Bookmarks', title: 'Bookmarks', onclick: () => marksPanel() }, icon('bookmark')),
     h('button.ib', { 'aria-label': 'Edit notes', title: 'Edit notes', onclick: edit }, icon('edit')),
     h('button.ib', { 'aria-label': 'Settings', onclick: () => settingsPanel() }, icon('gear'))];
+  // The takes of this piece, once there are any.
+  const takesBtn = h('button.ib.count', { type: 'button', hidden: true, onclick: () => { void takesList(); } }, icon('takes'), h('b'));
+  let mine: StoredSong[] = [];
+  async function findTakes() {
+    const all = allTakes(), ids = [open.id, ...(copied ? ['my-' + open.id] : [])]; if (all[open.id]) return;
+    mine = (await listSongs()).filter(s => ids.includes(all[s.id]?.of ?? ''));
+    takesBtn.hidden = !mine.length; takesBtn.lastChild!.textContent = String(mine.length); takesBtn.setAttribute('aria-label', `Your ${takesText(mine.length)}`); takesBtn.title = 'Your takes';
+  }
+  /** Opens a take, and Back leads here again. */
+  const openTake = (s: StoredSong, how: Partial<OpenSong>) => goTo({ id: s.id, song: loadStored(s), back: { id: open.id, song: open.song, shift }, ...how });
+  async function takesList() { if (session.playing) stop(); await findTakes(); if (!mine.length) return; const all = allTakes(); takesPanel(song.title, mine, id => all[id] ?? null, { listen: s => openTake(s, { play: true }), coach: s => openTake(s, { coach: true }), changed: () => void findTakes() }); }
   // On a phone lying down everything shares one row, so the view is one button and the rest sits behind "more".
   const NEXT = { fall: 'both', both: 'sheet', sheet: 'fall' } as const, VIEW = { fall: 'Notes', both: 'Both', sheet: 'Sheet' };
   const viewBtn = h('button.tog', { type: 'button', onclick: () => { settings.view = NEXT[settings.view]; keepSettings(); applyView(); } });
   const moreBtn = h('button.ib', { 'aria-label': 'More', onclick: () => {
     const row = (name: string, ic: string, f: () => void) => h('button.ghost.wide', { onclick: () => { close(); f(); } }, icon(ic, 19), name);
-    const close = sheetPanel(song.title, [row('Coach', 'coach', coachPanel), row('Bookmarks', 'bookmark', () => marksPanel()), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
+    const close = sheetPanel(song.title, [...(mine.length ? [row(`Your ${takesText(mine.length)}`, 'takes', () => { void takesList(); })] : []), row('Coach', 'coach', coachPanel), row('Bookmarks', 'bookmark', () => marksPanel()), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
   } }, icon('more'));
   const top = h('header.bar');
 
@@ -92,8 +104,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   function arrange() {
     const s = shape(), go = h('div.grp', restart, playBtn), extra = h('div.grp', loopBtn, metBtn, recBtn);
     if (s === 'short') { top.replaceChildren(backBtn, restart, playBtn, modeSeg, handSeg, speedGrp, viewBtn, loopBtn, metBtn, recBtn, devBtn, moreBtn); transport.replaceChildren(); }
-    else if (s === 'narrow') { top.replaceChildren(backBtn, title, devBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, viewSeg, extra); }
-    else { top.replaceChildren(backBtn, title, viewSeg, devBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, extra); }
+    else if (s === 'narrow') { top.replaceChildren(backBtn, title, devBtn, ...tools); extra.append(takesBtn); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, viewSeg, extra); }
+    else { top.replaceChildren(backBtn, title, viewSeg, devBtn, takesBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, extra); }
   }
   arrange();
 
@@ -264,7 +276,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
       takes.on = true;
       if (!session.playing) start(); else showState();
       if (heard) toast('Recording, with what you just played in it.', 3500);
-      else if (!toldRecord) toast('Recording. Every take is kept in your songs until you tap Record again.', 5000);
+      else if (!toldRecord) toast(isRecording({ id: open.id, composer: song.composer }) ? 'Recording. Every take is kept until you tap Record again.' : 'Recording. Every take is kept with this piece until you tap Record again.', 5000);
       toldRecord = true; return;
     }
     stop(); const s = takes.save(performance.now());
@@ -272,13 +284,13 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     takes.cut(performance.now(), true); takes.on = false; showState();
   }
   /** The player goes elsewhere, so the next key begins a new take. */
-  function cutTake() { const was = takes.cut(performance.now()); if (was) toast(was === 'kept' ? 'That take is in your songs.' : 'That was a false start, so it is not kept.', 2500); }
+  function cutTake() { const was = takes.cut(performance.now()); if (was) toast(was === 'kept' ? 'That take is kept.' : 'That was a false start, so it is not kept.', 2500); }
   /** A take just kept: its name, and what to do with it. */
   function takeCard(s: StoredSong, close: () => void): { el: HTMLElement; save(): void } {
-    const name = nameField(s), to = (how: Partial<OpenSong>) => { name.save(); close(); goTo({ id: s.id, song: loadStored(s), back: { id: open.id, song: open.song, shift }, ...how }); };
-    const el = h('section.take', h('p', 'In your songs as'), name.el,
+    const name = nameField(s), to = (how: Partial<OpenSong>) => { name.save(); close(); openTake(s, how); };
+    const el = h('section.take', h('p', allTakes()[s.id]?.of ? 'Kept with this piece as' : 'In your songs as'), name.el,
       h('div.two', h('button.ghost', { type: 'button', onclick: () => to({ play: true }) }, icon('play', 18), 'Listen'), h('button.ghost', { type: 'button', onclick: () => to({ coach: true }) }, icon('coach', 19), 'Ask the coach')),
-      h('button.wide.quiet', { type: 'button', onclick: () => { name.drop(); void dropSong(s.id); if (takes.stored === s) takes.clear(); el.replaceChildren(h('p', 'This take is gone.')); } }, 'Do not keep it'));
+      h('button.wide.quiet', { type: 'button', onclick: () => { name.drop(); void dropSong(s.id).then(findTakes); if (takes.stored === s) takes.clear(); el.replaceChildren(h('p', 'This take is gone.')); } }, 'Do not keep it'));
     return { el, save: () => name.save() };
   }
   function toggleLoop() {
@@ -574,7 +586,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   fall.setSong(song, session); sheet.setSong(song, session); look();
   if (prog.lastTick > 0 && prog.lastTick < song.endTick * 0.97) session.seek(prog.lastTick);
   sound.setVolume(settings.volume);
-  showDev(); showState();
+  showDev(); showState(); void findTakes();
   requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); if (open.play) { open.play = false; session.seek(0); start(); } if (open.fix) { const f = open.fix; open.fix = undefined; fix(f); } if (open.coach) { open.coach = false; coachPanel(); } });
-  return { el, busy: () => (takes.on && session.playing && takes.count ? 'Your recording goes on.' : ''), leave() { stop(); if (takes.cut(performance.now(), true) === 'kept') toast('Your take is in your songs.'); alive = false; cancelAnimationFrame(raf); lesson?.stop(); log.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
+  return { el, busy: () => (takes.on && session.playing && takes.count ? 'Your recording goes on.' : ''), leave() { stop(); if (takes.cut(performance.now(), true) === 'kept') toast(isRecording({ id: open.id, composer: song.composer }) ? 'Your take is in your songs.' : `Your take is kept with ${song.title}.`); alive = false; cancelAnimationFrame(raf); lesson?.stop(); log.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
 }

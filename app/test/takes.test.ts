@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as fb from '../../engine/src/index.ts';
-import { Takes } from '../src/takes.ts';
+import { Takes, shortName, sortTakes } from '../src/takes.ts';
 import type { TakeInfo } from '../src/takes.ts';
 import type { StoredSong } from '../src/store.ts';
 
@@ -66,3 +66,9 @@ test('one hand: its take is held against that hand', () => {
   const d = desk({ hands: 'R' }); d.begin(); d.play(0, d.beats.length); d.wait(4000); const x = d.last(); assert.equal(x.i.hands, 'R'); assert.equal(x.song.parts.length, 1); fb.assignParts(x.song, ['R']); assert.ok(x.song.notes.every(n => n.hand === 'R'));
   const r = fb.review(x.song, { ...d.song, notes: d.song.notes.filter(n => n.hand === 'R') }); assert.ok(r.share! > 0.98); assert.ok(fb.review(x.song, d.song).share! < 0.8);
 });
+
+test('takes go with their piece, and one whose piece is gone stands by itself', () => {
+  const i = (of: string): TakeInfo => ({ of, hands: 'both', shift: 0 }), songs = ['t1', 'mine', 't2', 'rec', 't3', 't4', 'of-a-take'].map(id => ({ id })), info = { t1: i('mine'), t2: i('ode'), t3: i('mine'), t4: i('gone'), rec: i(''), 'of-a-take': i('t1') };
+  const r = sortTakes(songs, ['ode', 'warm-up'], info); assert.deepEqual(r.songs.map(s => s.id), ['mine', 'rec', 't4', 'of-a-take']); assert.deepEqual(r.takes.get('mine')!.map(s => s.id), ['t1', 't3']); assert.deepEqual(r.takes.get('ode')!.map(s => s.id), ['t2']); assert.equal([...r.takes.values()].flat().length + r.songs.length, songs.length);
+});
+test('beside its piece a take goes without the name of the piece', () => { assert.equal(shortName('Ode to Joy, Dec 30 9:08 AM', 'Ode to Joy'), 'Dec 30 9:08 AM'); assert.equal(shortName('My good one', 'Ode to Joy'), 'My good one'); assert.equal(shortName('Ode to Joy', 'Ode to Joy'), 'Ode to Joy'); });
