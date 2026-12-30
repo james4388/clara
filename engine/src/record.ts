@@ -1,10 +1,10 @@
 /** Collects live playing into a song that can be practised, edited or saved. */
-import type { FootEvent, Song } from './types.ts';
-import { emptySong, addNote } from './make.ts';
+import type { FootEvent, Hand, Note, Song } from './types.ts';
+import { emptySong } from './make.ts';
 import { byTime } from './types.ts';
 import { splitHands } from './hands.ts';
 
-export interface PlayedNote { pitch: number; vel: number; at: number; /** null while the key is down. */ end: number | null }
+export interface PlayedNote { pitch: number; vel: number; at: number; /** null while the key is down. */ end: number | null; /** The hand, where it is known and need not be guessed. */ sure?: Hand }
 export interface FootMove { foot: number; value: number; at: number }
 /** From here on the sustain pedal holds the notes. */
 const DOWN = 64;
@@ -28,27 +28,31 @@ export class Recorder {
   get count() { return this.notes.length; }
   get pedalDown() { return (this.feet.findLast(f => f.foot === 64)?.value ?? 0) >= DOWN; }
 
-  /** `dry`: the piano has a pedal and it was not used, so none should be suggested. */
+  /** The song so far. Recording may go on afterwards. `dry`: the piano has a pedal and it was not used, so none should be suggested. */
   finish(at: number, opts: { title?: string; bpm?: number; dry?: boolean } = {}): Song {
-    for (const p of [...this.open.keys()]) this.noteOff(p, at);
+    const played = this.notes.map(n => ({ ...n, end: n.end ?? Math.max(at, n.at + 30) })).sort((a, b) => a.at - b.at);
     const song = emptySong(opts.title ?? 'My recording');
     const bpm = opts.bpm ?? 100;
     song.tempos = [{ tick: 0, bpm }];
-    const t0 = this.notes.reduce((m, n) => Math.min(m, n.at), Infinity);
+    const t0 = played[0]?.at ?? 0;
     const tk = (ms: number) => Math.round((ms / 60000) * bpm * song.ppq);
-    for (const n of this.notes) addNote(song, { pitch: n.pitch, start: tk(n.at - t0), dur: Math.max(1, tk(n.end! - n.at)), hand: 'R', vel: n.vel });
+    const sure = new Map<Note, Hand>();
+    played.forEach((n, i) => {
+      const x: Note = { id: i + 1, pitch: n.pitch, start: tk(n.at - t0), dur: Math.max(1, tk(n.end - n.at)), vel: n.vel, hand: 'R', finger: 0, fingerSource: 'none', part: 0 };
+      song.notes.push(x); song.endTick = Math.max(song.endTick, x.start + x.dur); if (n.sure) sure.set(x, n.sure);
+    });
     song.notes.sort(byTime);
     const hands = splitHands(song.notes, t => (t * 60) / (bpm * song.ppq));
-    song.notes.forEach((n, i) => { n.hand = hands[i]; n.part = hands[i] === 'R' ? 0 : 1; });
+    song.notes.forEach((n, i) => { n.hand = sure.get(n) ?? hands[i]; n.part = n.hand === 'R' ? 0 : 1; });
     song.handSource = 'auto';
-    if (song.notes.length) this.pedals(song, at, t0, tk, opts.dry ?? false);
+    if (song.notes.length) this.pedals(song, at, t0, played.reduce((m, n) => Math.max(m, n.end), 0), tk, opts.dry ?? false);
     return song;
   }
 
-  private pedals(song: Song, at: number, t0: number, tk: (ms: number) => number, dry: boolean) {
+  private pedals(song: Song, at: number, t0: number, end: number, tk: (ms: number) => number, dry: boolean) {
     const part = song.notes[0].part, fine: FootEvent[] = [];
     // A foot left on the pedal when the recording stops: the last notes ring, but not for minutes.
-    const stop = Math.min(at, this.notes.reduce((m, n) => Math.max(m, n.end!), 0) + 6000);
+    const stop = Math.min(at, end + 6000);
     for (const foot of [64, 66, 67]) {
       const evs: FootEvent[] = []; let value = 0;
       for (const f of this.feet) if (f.foot === foot && f.at <= stop) {

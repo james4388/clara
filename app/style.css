@@ -207,6 +207,8 @@ input[role=switch]:checked { background: var(--L); } input[role=switch]:checked:
 /* Recording */
 .recorder .stage { order: 0; } .recorder .transport { order: 1; padding: 10px 16px 14px; justify-content: space-between; min-height: 72px; flex-wrap: nowrap; } .recsaid { color: var(--soft); }
 .clock { font-size: 22px; font-variant-numeric: tabular-nums; padding: 0 10px; } .stop { flex: none; display: flex; align-items: center; gap: 8px; }
+.rec svg { color: var(--felt); } .rec[aria-pressed=true], :root[data-look=ivory] .rec[aria-pressed=true] { background: var(--felt); color: #fff; } .rec[aria-pressed=true] svg { color: inherit; animation: rec 1.6s ease-in-out infinite; } @keyframes rec { 50% { opacity: .35; } } @media (prefers-reduced-motion: reduce) { .rec[aria-pressed=true] svg { animation: none; } }
+.taken { margin: 4px 0; } .taken:empty { display: none; } .take { display: grid; gap: 8px; } .take p { color: var(--soft); } .take .two { margin: 0; } .take .quiet { min-height: 36px; }
 :root[data-shape=short] .recorder .transport { display: flex; min-height: 0; padding: 4px 12px 6px; }
 .namefield { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-size: 17px; -webkit-user-select: text; user-select: text; }
 .wide.danger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }

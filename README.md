@@ -3,6 +3,7 @@
 A piano practice app for iPad and Android. Notes fall onto a keyboard or show as sheet music, the music can wait for you or
 follow your own speed, and the app hears your piano over Bluetooth, by cable or through the microphone. A photo of printed music becomes a song to practise.
 58 lessons lead from the first note to concert playing in nine levels, and a coach listens to any song, or to a recording of you, and says what to work on.
+Perform can record each take, with the pedals, and the coach holds it against the piece.
 The song list has a search that forgives accents and small slips of spelling, and stays quick with thousands of songs.
 A moving 3D hand shows each way of playing, from pressing one key to octaves, at any speed and from any side.
 

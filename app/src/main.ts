@@ -27,7 +27,7 @@ function library() { leave(); show(libraryView(player, scan, { view: v => { leav
 const doors = (back: () => void): CourseDoor => ({ back, lesson: (l, only) => lesson(l, back, only), check: () => { leave(); sound.unlock(); show(checkView({ ...doors(course), lesson: l => lesson(l, course) })); } });
 function course() { leave(); show(courseView({ ...doors(course), back: library })); }
 function lesson(l: LessonData, back: () => void, only = false) { leave(); sound.unlock(); show(lessonView(l, loadCourse(), { back, next: n => lesson(n, back, only), songs: library }, only ? nextReview : nextLesson, only)); }
-function player(s: OpenSong) { leave(); show(playerView(s, library, editor, player, scan?.credits())); playing = s.id; }
+function player(s: OpenSong) { leave(); show(playerView(s, () => (s.back ? player(s.back) : library()), editor, player, scan?.credits())); playing = s.id; }
 async function editor(s: OpenSong, tick: number) { const guide = await scan?.guide(s.id).catch(() => null); leave(); show(editorView(s, tick, player, guide ?? null)); }
 
 applyTheme();

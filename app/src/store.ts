@@ -1,5 +1,6 @@
 /** Songs, progress and settings kept on the device. */
 import { newCourseState } from '../../engine/src/index.ts';
+import type { TakeInfo } from './takes.ts';
 import type { BarStats, Cause, CourseState, HandChoice, LoopStep, RunSummary, PracticeSettings, LabelStyle } from '../../engine/src/index.ts';
 
 /** A bookmark: a favorite part of a song, in quarter notes from its start. */
@@ -46,6 +47,10 @@ export const linkedPiece = (id: string): string | null => read<Record<string, st
 /** Is this somebody playing, rather than a piece to learn? */
 export const isRecording = (s: { id: string; composer: string; recorded?: boolean }) => !!s.recorded || s.composer === 'You' || linkedPiece(s.id) !== null;
 export const linkPiece = (id: string, piece: string) => ls.set('fb.pieces', JSON.stringify({ ...read<Record<string, string>>('fb.pieces', {}), [id]: piece }));
+/** What is known of a take played in Perform. */
+export const takeInfo = (id: string): TakeInfo | null => read<Record<string, TakeInfo>>('fb.takes', {})[id] ?? null;
+/** A take goes among the recordings, with its piece. */
+export function putTake(s: StoredSong, i: TakeInfo): void { ls.set('fb.takes', JSON.stringify({ ...read<Record<string, TakeInfo>>('fb.takes', {}), [s.id]: i })); linkPiece(s.id, i.of); void putSong(s); }
 export const saveProgress = (id: string, p: Progress) => ls.set('fb.p.' + id, JSON.stringify({ ...p, runs: p.runs.slice(-60) }));
 /** An edited song that becomes a copy takes the bookmarks along. */
 export function carryParts(from: string, to: string): void {
