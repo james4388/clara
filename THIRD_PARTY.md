@@ -10,6 +10,10 @@
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.22.0 for Android, 1.31.1 for the page | Running the sheet reader | MIT |
 | Generic hand from the [WebXR input profiles](https://www.npmjs.com/package/@webxr-input-profiles/assets) 1.0.20 | The 3D hand in the lessons (`app/src/handdata.ts`, made by `tools/make-hand.py`) | MIT, copyright 2019 Amazon, notice below |
 | FluidR3 GM | Training the note listener only, not shipped | MIT |
+| [VCSL](https://github.com/sgossner/VCSL), [Upright Piano KW](https://github.com/freepats/upright-piano-KW), [Splendid Grand Piano](https://github.com/sfzinstruments/SplendidGrandPiano) | Pianos and knocks for training the note listener, not shipped | CC0, CC0, public domain |
+| VCTK recordings by the CSTR, University of Edinburgh, as found in [MS-SNSD](https://github.com/microsoft/MS-SNSD) | Voices the note listener learned to ignore, not shipped | CC BY 4.0 |
+| [Speech Commands](https://arxiv.org/abs/1804.03209) v0.02 by Pete Warden, Google | Voices and noise the note listener learned to ignore, not shipped | CC BY 4.0 |
+| Freesound recordings in MS-SNSD (its numbered noise files) | Household noise the note listener learned to ignore, not shipped | CC0 |
 
 The engine (`engine/`) has no dependencies. Without the `scan` folder the homr and ONNX Runtime lines fall away.
 
@@ -22,7 +26,7 @@ converted from the MuseTrainer library, which describes itself as a public-domai
 layout were not kept.
 
 Test material that is **not** in this repository: ASAP (CC BY-NC-SA) for hand splitting and notation, MAESTRO v3
-(CC BY-NC-SA) for the listener, homr-photo-pages (test part,
+(CC BY-NC-SA) and ESC-50 (CC BY-NC) for the listener, homr-photo-pages (test part,
 CC BY-NC-SA) for scanning, and fingered MuseTrainer scores for fingering. They were used to measure results, never
 to train anything that ships.
 

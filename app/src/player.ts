@@ -552,7 +552,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
       song.notes.some(n => !n.hand) ? toggleRow('Backing instruments', s.playBacking, v => set({ playBacking: v })) : h('i'),
       h('h3', 'This song'), levelChoice(open.id, () => song), ...parts,
       h('button.ghost.wide', { onclick: async () => { const ok = await saveFile(`${song.title.replace(/[^\p{L}\p{N} _-]+/gu, '')}.mid`, writeMidi(song)); if (!ok) toast('Saving a file is not possible here.'); } }, icon('save', 19), 'Save as MIDI, with hands and fingers'),
-      h('p.credits', 'Piano sound: Salamander Grand Piano by Alexander Holm, CC BY 3.0. Sheet music drawn with VexFlow (MIT) and the Bravura font (OFL). The 3D hand is from the WebXR input profiles (MIT, copyright 2019 Amazon). The songs included are in the public domain.'), credits ?? h('i'),
+      h('p.credits', 'Piano sound: Salamander Grand Piano by Alexander Holm, CC BY 3.0. Sheet music drawn with VexFlow (MIT) and the Bravura font (OFL). The 3D hand is from the WebXR input profiles (MIT, copyright 2019 Amazon). The microphone listener learned from recordings of VCTK (University of Edinburgh) and Speech Commands (Google), both CC BY 4.0, among others. The songs included are in the public domain.'), credits ?? h('i'),
     ]);
   }
 

@@ -104,12 +104,16 @@ Measured on music the engine was not tuned on, unless noted.
 | Suggested pedal for playing recorded without one | 53 concert performances with their pedal taken away: 66% of the held time was held by the pianist too, and it holds about half again as much as they did. Pieces the pianist played dry get pedal as well |
 | Automatic fingers | Same finger as the printed one 57 to 58% of the time (1,626 printed fingers, 7 scores). Two pianists agree about 60 to 80% of the time in published studies |
 | Notation | 70 real files with no bar that fails to add up. Fast ornaments and loosely played files are simplified |
-| Listener, told what to expect | 95% of notes and 93% of whole chords in slower concert pieces, 78 to 88% of notes in very fast ones |
-| Listener, chord with one wrong key | Accepted 12 to 21% of the time. Use MIDI where that matters |
+| Listener, alone with the sound | 16 concert recordings: 86% of notes found, 5% of what it reports is false. In a room with a tablet's microphone 80% and 7%. With someone talking, 10 dB under the piano, 71% and 11%; as loud as the piano 55% and 15% |
+| Listener, nobody playing | Talking sets off 4 false notes a minute, household noise 5. With a chord due, talking never passed for it in ten minutes, and noise once |
+| Listener, told what to expect | Single keys 100%, whole chords of 2 to 3 keys 88%, of 4 to 6 keys 70%, of 7 to 10 keys 64% (93 to 96% of their notes). The usual miss is a soft key an octave above a louder one |
+| Listener, chord with one key not played | The silent key passes 6 to 15% of the time in a quiet room, up to 28% while someone talks. Use MIDI where that matters |
 | Coach, one habit played in three rounds | A simulated player: the right place comes first 97 to 99% of the time, with the right cause 95 to 97% (`tools/eval-coach.ts`). From a single round 79% and 57% |
 | Song level | 16 known pieces against levels given by hand: 85% within one level, 0.7 off on average. The top of the scale rests on two pieces |
-| Listener delay | About 70 ms |
+| Listener delay | 45 ms for a single expected key, about 125 ms until the last key of a big chord. A key that was not expected takes 130 to 190 ms, because it has to be surer |
 | Follower (`perform`), keys from MIDI | 53 concert performances, 145,167 keys, free tempo: within 1.5 beats of the pianist for 97.6% of keys, and it lost its place once per 2,000 keys (54 pieces used for tuning: 98.4%). Dropped, wrong and extra keys (3% each) change nothing. After a jump to another place it needs about 12 keys to be there |
-| Follower, by microphone | Nine concert recordings, first minute of each: seven stay in place at least 95% of the time, two with long rests only about 80%. It counts 70 to 97% of the notes, so use MIDI to judge |
+| Follower, by microphone | The same 16 recordings, first minute of each: 99% of the time in place, 95% of notes counted, 1 wrong note marked in 100. With someone talking 10 dB under the piano 96%, 88% and 4; as loud as the piano 83%, 71% and 5 |
 
-The listener was trained on synthetic piano sound and measured on real recordings, not yet on an iPad in a room.
+The listener learned from recorded piano notes, played by a program in simulated rooms with talking and noise over them, and was measured on real concert
+recordings and on an upright it had not heard. Rooms, voices and noise were added by simulation there too. `tools/listen/` has all of it. Not measured
+yet with a real iPad in a real room.
