@@ -115,6 +115,8 @@ A page takes a while. On iPad it is slower than on Android, because there the re
 - **Recording:** **Record yourself** in the song list keeps your notes and all three pedals. The microphone cannot hear a pedal, so
   there Clara suggests one when you listen back.
 - **Recording a piece:** open it, choose **Perform** and tap **Record**. Each take is kept by itself, at the end or when
-  you start over, stop or leave. All takes of a piece are together, on its card in the song list and behind the button with their number in the piece. Forgot to tap it? **Keep this take** is on the results. **Ask the coach** compares a take with its piece.
+  you start over, stop or leave. All takes of a piece are together, on its card in the song list and behind the button with their number in the piece.
+  Forgot to tap it? **Keep this take** is on the results. **Ask the coach** compares a take with its piece.
+  A recording from **Record yourself** joins the takes once the coach knows its piece.
 - **Microphone:** for any piano. Tap **Start listening**. Put the device on the music stand and practise with **Wait for me**.
   **Perform** works by microphone with clear, calm pieces. For dense or fast ones use Bluetooth or a cable.

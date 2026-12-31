@@ -13,10 +13,10 @@ export const stamp = (d: Date) => `${d.toLocaleDateString(undefined, { month: 's
 const front = (piece: string) => `${piece.slice(0, 56).trim()}, `;
 /** A take's name where its piece is on show anyway. */
 export const shortName = (title: string, piece: string) => (title.startsWith(front(piece)) && title.length > front(piece).length ? title.slice(front(piece).length) : title);
-/** Puts takes with their piece. One whose piece is gone stands by itself, so that nothing is ever out of reach. */
-export function sortTakes<T extends { id: string }>(songs: T[], known: string[], info: Record<string, TakeInfo>): { songs: T[]; takes: Map<string, T[]> } {
+/** Puts takes and other recordings with their piece. `home` says which one, by id. One whose piece is gone stands by itself, so that nothing is ever out of reach. */
+export function sortTakes<T extends { id: string }>(songs: T[], known: string[], home: Record<string, string>): { songs: T[]; takes: Map<string, T[]> } {
   const here = new Set([...known, ...songs.map(s => s.id)]), takes = new Map<string, T[]>(), rest: T[] = [];
-  for (const s of songs) { const of = info[s.id]?.of; if (of && of !== s.id && here.has(of) && !info[of]) (takes.get(of) ?? takes.set(of, []).get(of)!).push(s); else rest.push(s); }
+  for (const s of songs) { const of = home[s.id]; if (of && of !== s.id && here.has(of) && !home[of]) (takes.get(of) ?? takes.set(of, []).get(of)!).push(s); else rest.push(s); }
   return { songs: rest, takes };
 }
 /** Names given already: two takes can begin within the same minute. */

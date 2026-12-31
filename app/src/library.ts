@@ -8,7 +8,7 @@ import { DEVICE, can, fromB64, onNative, shell } from './platform.ts';
 import { SongIndex } from './search.ts';
 import { BUILT_INS } from './songs.ts';
 import type { BuiltIn } from './songs.ts';
-import { allTakes, dayKey, dropSong, isRecording, listSongs, loadLevels, loadProgress, practiceDays, putSong, saveLevels, saveProgress, takeInfo } from './store.ts';
+import { allTakes, dayKey, dropSong, homes, isRecording, listSongs, loadLevels, loadProgress, practiceDays, putSong, saveLevels, saveProgress, takeInfo } from './store.ts';
 import type { StoredSong } from './store.ts';
 import { takesPanel, takesText } from './takelist.ts';
 import { sortTakes } from './takes.ts';
@@ -116,11 +116,11 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
 
   const builtInLevel = (b: BuiltIn) => levelOf(b.id)?.level ?? b.level;
   let stored: StoredSong[] = [], shown = PAGE;
-  /** What was recorded in Perform, by the piece it is of. In the list it stands on its piece's card. */
-  let takes = new Map<string, StoredSong[]>(), takeIndex = new SongIndex<StoredSong>([], s => s);
+  /** Takes and recordings whose piece is known. In the list they stand on its card. */
+  let takes = new Map<string, StoredSong[]>(), home: Record<string, string> = {}, takeIndex = new SongIndex<StoredSong>([], s => s);
   let myIndex = new SongIndex<StoredSong>([], s => s), startIndex = new SongIndex<BuiltIn>([], b => b);
   async function refresh() {
-    const all = sortTakes(await listSongs(), BUILT_INS.map(b => b.id), allTakes()); stored = all.songs; takes = all.takes;
+    const have = await listSongs(); home = homes(); const all = sortTakes(have, BUILT_INS.map(b => b.id), home); stored = all.songs; takes = all.takes;
     takeIndex = new SongIndex([...takes.values()].flat(), s => ({ title: s.title, composer: s.composer, also: 'recording take', level: null }));
     myIndex = new SongIndex(stored, s => ({ title: s.title, composer: s.composer, also: isRecording(s) ? 'recording' : '' }), s => levelOf(s.id)?.level ?? null);
     startIndex = new SongIndex([...BUILT_INS].sort((a, b) => builtInLevel(a) - builtInLevel(b)), b => b, b => levelOf(b.id)?.level ?? null);
@@ -136,7 +136,7 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
     // Near spellings only when neither list has the words as typed.
     if (a.close && b.items.length && !b.close) a = { items: [], close: false }; if (b.close && a.items.length && !a.close) b = { items: [], close: false };
     // A take shows by itself only when it was looked for: its own name fits, and its piece's does not.
-    if (q) { const t = takeIndex.find(q), seen = new Set([...a.items, ...b.items].map(s => s.id)); if (!t.close || (!a.items.length && !b.items.length)) { const own = t.items.filter(s => !seen.has(allTakes()[s.id].of)); if (own.length) { if (a.close) a = { items: [], close: false }; if (b.close) b = { items: [], close: false }; a = { items: [...a.items, ...own], close: t.close }; } } }
+    if (q) { const t = takeIndex.find(q), seen = new Set([...a.items, ...b.items].map(s => s.id)); if (!t.close || (!a.items.length && !b.items.length)) { const own = t.items.filter(s => !seen.has(home[s.id])); if (own.length) { if (a.close) a = { items: [], close: false }; if (b.close) b = { items: [], close: false }; a = { items: [...a.items, ...own], close: t.close }; } } }
     found = a.items;
     const none = !a.items.length && !b.items.length, close = a.close || b.close, n = a.items.length + b.items.length;
     mineHead.replaceChildren('Your songs', ...(q ? [h('small', String(a.items.length))] : [])); listHead.replaceChildren('Songs to start with', ...(q ? [h('small', String(b.items.length))] : []));

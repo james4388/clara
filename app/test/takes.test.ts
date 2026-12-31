@@ -68,7 +68,12 @@ test('one hand: its take is held against that hand', () => {
 });
 
 test('takes go with their piece, and one whose piece is gone stands by itself', () => {
-  const i = (of: string): TakeInfo => ({ of, hands: 'both', shift: 0 }), songs = ['t1', 'mine', 't2', 'rec', 't3', 't4', 'of-a-take'].map(id => ({ id })), info = { t1: i('mine'), t2: i('ode'), t3: i('mine'), t4: i('gone'), rec: i(''), 'of-a-take': i('t1') };
-  const r = sortTakes(songs, ['ode', 'warm-up'], info); assert.deepEqual(r.songs.map(s => s.id), ['mine', 'rec', 't4', 'of-a-take']); assert.deepEqual(r.takes.get('mine')!.map(s => s.id), ['t1', 't3']); assert.deepEqual(r.takes.get('ode')!.map(s => s.id), ['t2']); assert.equal([...r.takes.values()].flat().length + r.songs.length, songs.length);
+  const songs = ['t1', 'mine', 't2', 'rec', 't3', 't4', 'of-a-take'].map(id => ({ id })), home = { t1: 'mine', t2: 'ode', t3: 'mine', t4: 'gone', rec: '', 'of-a-take': 't1' };
+  const r = sortTakes(songs, ['ode', 'warm-up'], home); assert.deepEqual(r.songs.map(s => s.id), ['mine', 'rec', 't4', 'of-a-take']); assert.deepEqual(r.takes.get('mine')!.map(s => s.id), ['t1', 't3']); assert.deepEqual(r.takes.get('ode')!.map(s => s.id), ['t2']); assert.equal([...r.takes.values()].flat().length + r.songs.length, songs.length);
 });
 test('beside its piece a take goes without the name of the piece', () => { assert.equal(shortName('Ode to Joy, Dec 30 9:08 AM', 'Ode to Joy'), 'Dec 30 9:08 AM'); assert.equal(shortName('My good one', 'Ode to Joy'), 'My good one'); assert.equal(shortName('Ode to Joy', 'Ode to Joy'), 'Ode to Joy'); });
+test('a recording belongs with the piece the coach knows it by, a take with the piece it was played in', async () => {
+  const { homes, linkPiece, putTake } = await import('../src/store.ts'), s = (id: string) => ({ id, title: id, composer: 'You', data: new Uint8Array(), added: 0, seconds: 0, hasFingers: false });
+  linkPiece('rec', 'ode'); linkPiece('unknown', ''); putTake(s('take'), { of: 'elise', hands: 'both', shift: 0 }); linkPiece('take', ''); putTake(s('take-of-a-recording'), { of: '', hands: 'both', shift: 0 }); const h = homes();
+  assert.deepEqual([h.rec, h.unknown, h.take, h['take-of-a-recording'], h.other], ['ode', '', 'elise', '', undefined]);
+});

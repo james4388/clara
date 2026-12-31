@@ -14,7 +14,7 @@ import { DEVICE, native, saveFile } from './platform.ts';
 import { reviewPanel } from './review.ts';
 import { source } from './stage.ts';
 import type { StoredSong } from './store.ts';
-import { addPractice, carryParts, allTakes, dropSong, isRecording, listSongs, loadProgress, putSong, putTake, saveProgress } from './store.ts';
+import { addPractice, carryParts, allTakes, dropSong, homes, isRecording, listSongs, loadProgress, putSong, putTake, saveProgress } from './store.ts';
 import { takesPanel, takesText } from './takelist.ts';
 import { Takes } from './takes.ts';
 import { bars as barName, drillTitle, firstPraise, heardBy, spotText, spotTitle, wholeText } from './words.ts';
@@ -68,8 +68,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const takesBtn = h('button.ib.count', { type: 'button', hidden: true, onclick: () => { void takesList(); } }, icon('takes'), h('b'));
   let mine: StoredSong[] = [];
   async function findTakes() {
-    const all = allTakes(), ids = [open.id, ...(copied ? ['my-' + open.id] : [])]; if (all[open.id]) return;
-    mine = (await listSongs()).filter(s => ids.includes(all[s.id]?.of ?? ''));
+    const home = homes(), ids = [open.id, ...(copied ? ['my-' + open.id] : [])]; if (home[open.id]) return;
+    mine = (await listSongs()).filter(s => ids.includes(home[s.id] ?? ''));
     takesBtn.hidden = !mine.length; takesBtn.lastChild!.textContent = String(mine.length); takesBtn.setAttribute('aria-label', `Your ${takesText(mine.length)}`); takesBtn.title = 'Your takes';
   }
   /** Opens a take, and Back leads here again. */

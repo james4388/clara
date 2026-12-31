@@ -33,7 +33,7 @@ export async function reviewPanel(open: OpenSong, door: { listen(sec: number): v
     body.replaceChildren(
       ...(off ? [h('p', `This does not sound like ${piece!.title}. Pick the piece below, and I will compare again.`)] : [h('p.praise', reviewPraise(r)), ...(r.found.length ? [h('h3', r.found.length > 1 ? 'Work on these, the first one first' : 'Work on this'), ...r.found.map(item)] : [h('p', piece ? 'I found nothing that asks for work.' : 'Pick the piece below, and I can compare your notes with it.')])]),
       ...(r.slow && !off ? [h('p.note', `From ${clock(r.slow.from)} you played at about ${Math.round(r.slow.speed * 20) * 5}% of your speed before. That is a good way to learn it.`)] : []),
-      h('div.row', h('span', 'Compared with'), pick), ...(songs.length ? [] : [h('p.note', 'Open the MIDI file of the piece in Clara, and it can be compared.')]));
+      h('div.row', h('span', 'Compared with'), pick), ...(piece && !own?.of ? [h('p.note', `In your song list, this recording is now with ${piece.title}.`)] : []), ...(songs.length ? [] : [h('p.note', 'Open the MIDI file of the piece in Clara, and it can be compared.')]));
   };
   await show();
 }

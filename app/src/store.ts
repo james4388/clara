@@ -44,14 +44,17 @@ const read = <T>(k: string, d: T): T => { try { const v = ls.get(k); return v ? 
 export const loadSettings = (): AppSettings => read('fb.settings', APP_DEFAULTS);
 export const saveSettings = (s: AppSettings) => ls.set('fb.settings', JSON.stringify(s));
 export const loadProgress = (id: string): Progress => read<Progress>('fb.p.' + id, { bars: {}, runs: [], lastTick: 0, practised: 0, lessonStep: 0, planAt: 0, planDone: [], parts: [], spots: [] });
+const pieces = () => read<Record<string, string>>('fb.pieces', {});
 /** The song a recording is of: its id, '' for none, null when nobody has looked yet. */
-export const linkedPiece = (id: string): string | null => read<Record<string, string>>('fb.pieces', {})[id] ?? null;
+export const linkedPiece = (id: string): string | null => pieces()[id] ?? null;
 /** Is this somebody playing, rather than a piece to learn? */
 export const isRecording = (s: { id: string; composer: string; recorded?: boolean }) => !!s.recorded || s.composer === 'You' || linkedPiece(s.id) !== null;
-export const linkPiece = (id: string, piece: string) => ls.set('fb.pieces', JSON.stringify({ ...read<Record<string, string>>('fb.pieces', {}), [id]: piece }));
+export const linkPiece = (id: string, piece: string) => ls.set('fb.pieces', JSON.stringify({ ...pieces(), [id]: piece }));
 /** What is known of a take played in Perform. */
 export const allTakes = () => read<Record<string, TakeInfo>>('fb.takes', {});
 export const takeInfo = (id: string): TakeInfo | null => allTakes()[id] ?? null;
+/** Where each recording belongs: a take with the piece it was played in, any other with the piece the coach knows it by. */
+export const homes = (): Record<string, string> => ({ ...pieces(), ...Object.fromEntries(Object.entries(allTakes()).filter(([, t]) => t.of).map(([id, t]) => [id, t.of])) });
 /** A take goes among the recordings, with its piece. */
 export function putTake(s: StoredSong, i: TakeInfo): void { ls.set('fb.takes', JSON.stringify({ ...allTakes(), [s.id]: i })); linkPiece(s.id, i.of); void putSong(s); }
 export const saveProgress = (id: string, p: Progress) => ls.set('fb.p.' + id, JSON.stringify({ ...p, runs: p.runs.slice(-60) }));
