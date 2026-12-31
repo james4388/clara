@@ -1,7 +1,7 @@
 /** Songs, progress and settings kept on the device. */
 import { newCourseState } from '../../engine/src/index.ts';
 import type { TakeInfo } from './takes.ts';
-import type { BarStats, Cause, CourseState, HandChoice, LoopStep, RunSummary, PracticeSettings, LabelStyle } from '../../engine/src/index.ts';
+import type { BarStats, Cause, Change, CourseState, HandChoice, LoopStep, RunSummary, PracticeSettings, LabelStyle } from '../../engine/src/index.ts';
 
 /** A bookmark: a favorite part of a song, in quarter notes from its start. */
 export interface Part { id: string; name: string; from: number; to: number }
@@ -57,6 +57,16 @@ export const takeInfo = (id: string): TakeInfo | null => allTakes()[id] ?? null;
 export const homes = (): Record<string, string> => ({ ...pieces(), ...Object.fromEntries(Object.entries(allTakes()).filter(([, t]) => t.of).map(([id, t]) => [id, t.of])) });
 /** A take goes among the recordings, with its piece. */
 export function putTake(s: StoredSong, i: TakeInfo): void { ls.set('fb.takes', JSON.stringify({ ...allTakes(), [s.id]: i })); linkPiece(s.id, i.of); void putSong(s); }
+/** What is known of an easier version. Which song it is of stands in its id, so that it can never get lost. */
+export interface EasierInfo { /** The speed its level is for, as a part of the song's own. */ speed: number; changes: Partial<Record<Change, number>>; /** Changed by hand, so it is not made again. */ edited?: boolean }
+export const versionId = (of: string, level: number) => `my-v.${of}~${level}`;
+export const versionOf = (id: string): { of: string; level: number } | null => { const m = /^my-v\.(.+)~(\d)$/.exec(id); return m ? { of: m[1], level: Number(m[2]) } : null; };
+export const allEasier = () => read<Record<string, EasierInfo>>('fb.easier', {});
+export const putEasier = (id: string, i: EasierInfo | null) => { const all = allEasier(); if (i) all[id] = i; else delete all[id]; ls.set('fb.easier', JSON.stringify(all)); };
+/** Have all levels of a song been tried? Whoever picks a version before the last one is made gets the rest the next time. */
+export const easierDone = (of: string, is?: boolean): boolean => { const all = read<Record<string, boolean>>('fb.easierdone', {}); if (is !== undefined) { if (is) all[of] = true; else delete all[of]; ls.set('fb.easierdone', JSON.stringify(all)); } return !!all[of]; };
+/** A version somebody has worked on stays as they left it. */
+export const versionEdited = (id: string) => { if (versionOf(id)) putEasier(id, { ...(allEasier()[id] ?? { speed: 1, changes: {} }), edited: true }); };
 export const saveProgress = (id: string, p: Progress) => ls.set('fb.p.' + id, JSON.stringify({ ...p, runs: p.runs.slice(-60) }));
 /** An edited song that becomes a copy takes the bookmarks along. */
 export function carryParts(from: string, to: string): void {
@@ -67,9 +77,9 @@ export function carryParts(from: string, to: string): void {
 
 export const loadCourse = (): CourseState => read<CourseState>('fb.course', newCourseState());
 export const saveCourse = (s: CourseState) => ls.set('fb.course', JSON.stringify(s));
-/** Estimated levels of the songs, worked out once per song. */
-export const loadLevels = () => read<Record<string, number>>('fb.levels', {});
-export const saveLevels = (l: Record<string, number>) => ls.set('fb.levels', JSON.stringify(l));
+/** Estimated levels of the songs, worked out once per song. The 2: the way of estimating is the second one. */
+export const loadLevels = () => read<Record<string, number>>('fb.levels2', {});
+export const saveLevels = (l: Record<string, number>) => ls.set('fb.levels2', JSON.stringify(l));
 
 /** Minutes practised per local day, for the last few weeks. */
 export function addPractice(ms: number, day = dayKey(new Date())): void { const d = read<Record<string, number>>('fb.days', {}); d[day] = (d[day] ?? 0) + ms; ls.set('fb.days', JSON.stringify(d)); }

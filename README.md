@@ -3,6 +3,7 @@
 A piano practice app for iPad and Android. Notes fall onto a keyboard or show as sheet music, the music can wait for you or
 follow your own speed, and the app hears your piano over Bluetooth, by cable or through the microphone. A photo of printed music becomes a song to practise.
 58 lessons lead from the first note to concert playing in nine levels, and a coach listens to any song, or to a recording of you, and says what to work on.
+A song that is too hard can be played in up to three easier versions, made from its own notes: a level 9 becomes a 7, a 5 and a 3 ([how, and how far to trust them](docs/easier.md)).
 Perform can record each take, with the pedals, and the coach holds it against the piece.
 The song list has a search that forgives accents and small slips of spelling, and stays quick with thousands of songs.
 A moving 3D hand shows each way of playing, from pressing one key to octaves, at any speed and from any side.
@@ -44,6 +45,7 @@ npm run build                      # dist/clara.html, also copied into ios/Shell
 node tools/build.mjs --playground  # also dist/Clara.swiftpm.zip, for Swift Playground on an iPad
 tools/build-android.sh             # dist/Clara.apk; needs no Android SDK, see the top of the file
 node engine/examples/coach.ts      # the engine giving a lesson, with no screen at all
+node tools/eval-easier.ts <folder>  # easier versions of every song in a folder, and how they came out
 node tools/eval-coach.ts 40        # a player with known mistakes, to see whether the coach finds them
 ```
 
@@ -58,6 +60,8 @@ photos and 20 clean pages with known notes, the download and the Android reader'
 reading in WebKit, from the same private address the iPad shell uses.
 
 On a real iPad (iPadOS 18, from Xcode 27 and from Swift Playground) Clara runs, gets the right notes from a Bluetooth piano and plays songs on it.
+
+Easier versions: 239 songs in numbers and a few dozen read through note by note, but no pianist has judged how they sound.
 
 The lessons and the coach: every lesson opened and played by a simulated piano, the coach on simulated mistakes and on one real recording. The moving hand: a test checks that every finger reaches its key in all 22 movements, for both hands.
 

@@ -88,6 +88,7 @@ was played. All of them give reasons and numbers, never sentences: Clara's are i
 | `lesson.ts`, `course.ts` | Lessons as data, progress over levels, short reviews after 1 to 80 days, `Ladder` to find a level |
 | `reading.ts`, `patterns.ts` | New music to read at nine levels, and scales and arpeggios with fingers |
 | `level.ts` | `songLevel`: a number from 1 to 9 for any song, from its notes |
+| `simplify.ts`, `tune.ts` | `easierVersions(song)`: up to three easier versions, each with its level, the speed it is for, and how much of the tune is left. `findTune`: the line a listener would sing |
 | `pedal.ts` | `pedalSpans` reads the marks as held stretches, `autoPedal` suggests them where a song has none (`song.pedalSource` says which), `setPedals` writes them back |
 | `edit.ts` | `Editor`: hand, finger, move, length, add, delete, quantize, pedal, with undo. Also `transpose` |
 | `record.ts`, `make.ts` | A song from live playing with its pedals (half, soft and middle too, `song.feet`), or from a line of text: `writeLine(song, 'R', 'C4/1:1 D4 E4 r F4:2')` |
@@ -109,7 +110,8 @@ Measured on music the engine was not tuned on, unless noted.
 | Listener, told what to expect | Single keys 100%, whole chords of 2 to 3 keys 88%, of 4 to 6 keys 70%, of 7 to 10 keys 64% (93 to 96% of their notes). The usual miss is a soft key an octave above a louder one |
 | Listener, chord with one key not played | The silent key passes 6 to 15% of the time in a quiet room, up to 28% while someone talks. Use MIDI where that matters |
 | Coach, one habit played in three rounds | A simulated player: the right place comes first 97 to 99% of the time, with the right cause 95 to 97% (`tools/eval-coach.ts`). From a single round 79% and 57% |
-| Song level | 16 known pieces against levels given by hand: 85% within one level, 0.7 off on average. The top of the scale rests on two pieces |
+| Song level | 172 scores with published grades, none used for fitting: 77% within one level, 1.0 off on average |
+| Easier versions | 95 songs looked at once: all got at least one, an outside judge finds 97% of 183 versions easier, and they keep 92, 88 and 77% of the tune in the first, second and third step. See [docs/easier.md](../docs/easier.md) |
 | Listener delay | 45 ms for a single expected key, about 125 ms until the last key of a big chord. A key that was not expected takes 130 to 190 ms, because it has to be surer |
 | Follower (`perform`), keys from MIDI | 53 concert performances, 145,167 keys, free tempo: within 1.5 beats of the pianist for 97.6% of keys, and it lost its place once per 2,000 keys (54 pieces used for tuning: 98.4%). Dropped, wrong and extra keys (3% each) change nothing. After a jump to another place it needs about 12 keys to be there |
 | Follower, by microphone | The same 16 recordings, first minute of each: 99% of the time in place, 95% of notes counted, 1 wrong note marked in 100. With someone talking 10 dB under the piano 96%, 88% and 4; as loud as the piano 83%, 71% and 5 |

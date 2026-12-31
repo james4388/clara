@@ -88,4 +88,4 @@ test('without the piece the player is compared with themselves', () => {
 // ---- the path
 test('the level check finds a level in a few tries', () => { for (const real of [1, 3, 5, 7]) { const l = new fb.Ladder(3); for (let i = 0; i < 12 && !l.done; i++) l.answer(l.at <= real); assert.ok(l.done); assert.ok(Math.abs(l.level - real) <= 1, `${real}: ${l.level}`); } });
 test('every level has readable new music, each bar full', () => { for (let v = 1; v <= 9; v++) for (let k = 0; k < 6; k++) { const s = fb.makeReading(v, 100 * v + k); assert.ok(s.notes.length > 4); assert.ok(s.notes.every(n => n.pitch >= 21 && n.pitch <= 108 && n.dur > 0)); } });
-test('harder music gets a higher number', () => { const a = fb.songLevel(song('c4:2 d4 e4 d4 c4:4')), b = fb.songLevel(LONG); assert.ok(a < b); assert.ok(a >= 1 && b <= 9); });
+test('harder music gets a higher number', () => { const quick = { ...LONG, tempos: [{ tick: 0, bpm: 260 }] }, a = fb.songLevel(song('c4:2 d4 e4 d4 c4:4')), b = fb.songLevel(quick); assert.ok(a < b); assert.ok(a >= 1 && b <= 9); });

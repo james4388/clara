@@ -105,6 +105,18 @@ Tap **Scan sheet music** in the song list, on iPad or Android. The page in Safar
 
 A page takes a while. On iPad it is slower than on Android, because there the reader runs inside the page.
 
+## Easier versions of a hard song
+
+Open the song and tap its **Level**, beside the name (on a phone it is below, and on a phone lying down behind the dots). Clara makes up to three easier versions, which takes a
+second for most songs and up to half a minute for very long ones. Tap one, and it opens at the place you were.
+
+- **They stay with their song**, on its card in the list. Hands, fingers, practice, Perform, the coach and the pencil work on them as on any song. The song itself never changes.
+- **"Level 3 at 65% speed"** means that easy at that speed. It opens there, and you can raise it.
+- **Fewer than three**, or none, means that the others would no longer sound like the song.
+- **Make them again** starts over from the song. A version you changed yourself stays.
+
+How they are made and what they do badly: [easier.md](easier.md).
+
 ## Connecting the piano
 
 - **Bluetooth:** switch on Bluetooth MIDI on the piano. Do not pair it in the device's own settings. In Clara tap **Connect

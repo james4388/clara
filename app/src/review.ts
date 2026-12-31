@@ -5,7 +5,7 @@ import { h, sheetPanel } from './dom.ts';
 import { loadBuiltIn, loadStored } from './library.ts';
 import type { OpenSong } from './library.ts';
 import { BUILT_INS } from './songs.ts';
-import { isRecording, linkedPiece, linkPiece, listSongs, takeInfo } from './store.ts';
+import { isRecording, linkedPiece, linkPiece, listSongs, takeInfo, versionOf } from './store.ts';
 import { bars, clock, foundText, foundTitle, reviewPraise } from './words.ts';
 
 interface Choice { id: string; title: string; load(): Song }
@@ -16,7 +16,7 @@ export async function reviewPanel(open: OpenSong, door: { listen(sec: number): v
   await breathe();
   const songs: Choice[] = [...(await listSongs()).filter(s => s.id !== open.id && !isRecording(s)).map(s => ({ id: s.id, title: s.title, load: () => loadStored(s) })), ...BUILT_INS.map(b => ({ id: b.id, title: b.title, load: () => loadBuiltIn(b.id) }))];
   let known = linkedPiece(open.id), piece: Choice | null = songs.find(s => s.id === known) ?? null;
-  if (known === null) { const all: { song: Song; ref: Choice }[] = []; for (const s of songs) { try { all.push({ song: s.load(), ref: s }); } catch { /* not readable any more */ } await breathe(); if (gone) return; } piece = findPiece(open.song, all); linkPiece(open.id, piece?.id ?? ''); known = piece?.id ?? ''; }
+  if (known === null) { const all: { song: Song; ref: Choice }[] = []; for (const s of songs) { if (versionOf(s.id)) continue; try { all.push({ song: s.load(), ref: s }); } catch { /* not readable any more */ } await breathe(); if (gone) return; } piece = findPiece(open.song, all); linkPiece(open.id, piece?.id ?? ''); known = piece?.id ?? ''; }
 
   const show = async () => {
     body.replaceChildren(h('p', 'Listening to your recording…')); await breathe(); if (gone) return;

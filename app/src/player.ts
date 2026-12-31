@@ -7,14 +7,15 @@ import type { View } from './dom.ts';
 import { FallView } from './fall.ts';
 import type { FallOptions } from './fall.ts';
 import { SheetView } from './sheet.ts';
-import { connectPanel, forgetLevel, levelChoice, loadStored, nameField, newSongId, soundChoice } from './library.ts';
+import { connectPanel, estimate, forgetLevel, levelChoice, levelOf, loadStored, nameField, newSongId, soundChoice } from './library.ts';
 import type { OpenSong } from './library.ts';
 import { loopBar, partRange, partsPanel, restChoice } from './loopbar.ts';
+import { atSpeed, canEase, versionsPanel } from './easier.ts';
 import { DEVICE, native, saveFile } from './platform.ts';
 import { reviewPanel } from './review.ts';
 import { source } from './stage.ts';
 import type { StoredSong } from './store.ts';
-import { addPractice, carryParts, allTakes, dropSong, homes, isRecording, listSongs, loadProgress, putSong, putTake, saveProgress } from './store.ts';
+import { addPractice, allEasier, carryParts, allTakes, dropSong, homes, isRecording, listSongs, loadProgress, putSong, putTake, saveProgress, versionEdited, versionOf } from './store.ts';
 import { takesPanel, takesText } from './takelist.ts';
 import { Takes } from './takes.ts';
 import { bars as barName, drillTitle, firstPraise, heardBy, spotText, spotTitle, wholeText } from './words.ts';
@@ -57,6 +58,11 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   let toldEcho = false;
   const viewSeg = segmented('View', [['fall', 'Notes'], ['both', 'Both'], ['sheet', 'Sheet']], settings.view, v => { settings.view = v; keepSettings(); applyView(); });
   const title = h('div.title', h('strong', song.title), h('small', song.composer));
+  // The level says how hard this is, and leads to easier versions of the same song.
+  estimate(open.id, song); const version = versionOf(open.id), levelName = () => `Level ${version?.level ?? Math.round(levelOf(open.id)?.level ?? 1)}`;
+  const easeBtn = h('button.tog.ease', { type: 'button', hidden: !canEase(open.id, song.composer), 'aria-label': `${levelName()}${atSpeed(allEasier()[open.id])}. Easier versions`, title: 'Easier versions', onclick: () => ease() }, icon('steps', 20), h('span', levelName()));
+  /** Another version opens at the same place, and moved by as many half steps. */
+  function ease() { if (session.playing) stop(); void versionsPanel(version?.of ?? open.id, open.id, (id, s) => goTo({ id, song: shift ? transpose(s, shift) : s, shift, at: session.tick, back: open.back })); }
   const edit = () => { stop(); goEdit({ id: open.id, song }, session.tick); };
   const backBtn = h('button.ib', { 'aria-label': open.back ? `Back to ${open.back.song.title}` : 'Back to songs', 'data-back': true, onclick: () => goBack() }, icon('back'));
   const tools = [
@@ -80,7 +86,7 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   const viewBtn = h('button.tog', { type: 'button', onclick: () => { settings.view = NEXT[settings.view]; keepSettings(); applyView(); } });
   const moreBtn = h('button.ib', { 'aria-label': 'More', onclick: () => {
     const row = (name: string, ic: string, f: () => void) => h('button.ghost.wide', { onclick: () => { close(); f(); } }, icon(ic, 19), name);
-    const close = sheetPanel(song.title, [...(mine.length ? [row(`Your ${takesText(mine.length)}`, 'takes', () => { void takesList(); })] : []), row('Coach', 'coach', coachPanel), row('Bookmarks', 'bookmark', () => marksPanel()), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
+    const close = sheetPanel(song.title, [...(easeBtn.hidden ? [] : [row(`${levelName()}: easier versions`, 'steps', ease)]), ...(mine.length ? [row(`Your ${takesText(mine.length)}`, 'takes', () => { void takesList(); })] : []), row('Coach', 'coach', coachPanel), row('Bookmarks', 'bookmark', () => marksPanel()), row('Edit notes', 'edit', edit), row('Settings', 'gear', settingsPanel)]);
   } }, icon('more'));
   const top = h('header.bar');
 
@@ -104,8 +110,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   function arrange() {
     const s = shape(), go = h('div.grp', restart, playBtn), extra = h('div.grp', loopBtn, metBtn, recBtn);
     if (s === 'short') { top.replaceChildren(backBtn, restart, playBtn, modeSeg, handSeg, speedGrp, viewBtn, loopBtn, metBtn, recBtn, devBtn, moreBtn); transport.replaceChildren(); }
-    else if (s === 'narrow') { top.replaceChildren(backBtn, title, devBtn, ...tools); extra.append(takesBtn); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, viewSeg, extra); }
-    else { top.replaceChildren(backBtn, title, viewSeg, devBtn, takesBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, extra); }
+    else if (s === 'narrow') { top.replaceChildren(backBtn, title, devBtn, ...tools); extra.append(easeBtn, takesBtn); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, viewSeg, extra); }
+    else { top.replaceChildren(backBtn, title, easeBtn, viewSeg, devBtn, takesBtn, ...tools); transport.replaceChildren(go, modeSeg, handSeg, speedGrp, extra); }
   }
   arrange();
 
@@ -397,7 +403,8 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
     sheetPanel('This note', [h('p', 'Hand'), hand, h('p', 'Finger'), fingers, h('button.ghost.wide', { onclick: () => { document.querySelector('.scrim')?.remove(); goEdit({ id: open.id, song }, n.start); } }, icon('edit', 19), 'Open the full editor')], () => { fall.selected = null; });
   }
   let copied = false;
-  function persist() { forgetLevel(open.id); if (!isRecording({ id: open.id, composer: song.composer })) { copied = true; save(); carryParts(open.id, 'my-' + open.id); } void putSong({ id: isRecording({ id: open.id, composer: song.composer }) ? open.id : 'my-' + open.id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: session.endSecond, hasFingers: true }); }
+  /** A song of their own is changed in place, one that came with Clara becomes a copy. */
+  function persist() { const own = open.id.startsWith('my-'), id = own ? open.id : 'my-' + open.id; forgetLevel(id); versionEdited(id); if (!own) { copied = true; save(); carryParts(open.id, id); } void putSong({ id, title: song.title, composer: song.composer, data: writeMidi(song), added: Date.now(), seconds: session.endSecond, hasFingers: true }); }
 
   function resultsPanel() {
     const s = session.settings, own = performing() ? speedCurve(session.trace, session.bars.map(b => ({ from: session.tempo.toSec(b.start), to: session.tempo.toSec(b.end) }))) : [];
@@ -587,6 +594,6 @@ export function playerView(open: OpenSong, goBack: () => void, goEdit: (s: OpenS
   if (prog.lastTick > 0 && prog.lastTick < song.endTick * 0.97) session.seek(prog.lastTick);
   sound.setVolume(settings.volume);
   showDev(); showState(); void findTakes();
-  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); if (open.play) { open.play = false; session.seek(0); start(); } if (open.fix) { const f = open.fix; open.fix = undefined; fix(f); } if (open.coach) { open.coach = false; coachPanel(); } });
+  requestAnimationFrame(() => { applyView(); ro.observe(stage); ro.observe(map); frame(); if (open.at) { session.seek(open.at); open.at = undefined; } if (open.play) { open.play = false; session.seek(0); start(); } if (open.fix) { const f = open.fix; open.fix = undefined; fix(f); } if (open.coach) { open.coach = false; coachPanel(); } });
   return { el, busy: () => (takes.on && session.playing && takes.count ? 'Your recording goes on.' : ''), leave() { stop(); if (takes.cut(performance.now(), true) === 'kept') toast(isRecording({ id: open.id, composer: song.composer }) ? 'Your take is in your songs.' : `Your take is kept with ${song.title}.`); alive = false; cancelAnimationFrame(raf); lesson?.stop(); log.stop(); unwire(); ro.disconnect(); offs.forEach(f => f()); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', hide); input.to = null; } };
 }

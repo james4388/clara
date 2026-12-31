@@ -26,3 +26,5 @@ export * from './run.ts';
 export * from './listen/listener.ts';
 export * from './pedal.ts';
 export * from './loops.ts';
+export * from './tune.ts';
+export * from './simplify.ts';

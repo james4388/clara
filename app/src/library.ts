@@ -4,16 +4,17 @@ import { DATA, voice, hearing, keepSettings, midi, mic, onDevices, settings, sou
 import { sameFile } from './arrive.ts';
 import { h, icon, segmented, sheetPanel, toast } from './dom.ts';
 import type { ScanPart } from './extras.ts';
+import { dropVersions, sortVersions, versionsPanel } from './easier.ts';
 import { DEVICE, can, fromB64, onNative, shell } from './platform.ts';
 import { SongIndex } from './search.ts';
 import { BUILT_INS } from './songs.ts';
 import type { BuiltIn } from './songs.ts';
-import { allTakes, dayKey, dropSong, homes, isRecording, listSongs, loadLevels, loadProgress, practiceDays, putSong, saveLevels, saveProgress, takeInfo } from './store.ts';
+import { allEasier, allTakes, dayKey, dropSong, homes, isRecording, listSongs, loadLevels, loadProgress, practiceDays, putSong, saveLevels, saveProgress, takeInfo, versionOf } from './store.ts';
 import type { StoredSong } from './store.ts';
 import { takesPanel, takesText } from './takelist.ts';
 import { sortTakes } from './takes.ts';
 
-export interface OpenSong { id: string; song: Song; /** Start playing at once. */ play?: boolean; /** Start with practice for this place. */ fix?: Spot; /** Start with the coach. */ coach?: boolean; /** Where Back leads, when not to the songs. */ back?: OpenSong; /** Half steps the song was moved by since it was read. */ shift?: number }
+export interface OpenSong { id: string; song: Song; /** Start playing at once. */ play?: boolean; /** Start with practice for this place. */ fix?: Spot; /** Start with the coach. */ coach?: boolean; /** Where Back leads, when not to the songs. */ back?: OpenSong; /** Half steps the song was moved by since it was read. */ shift?: number; /** Where in the song to be. */ at?: number }
 type Go = (s: OpenSong) => void;
 
 let lastId = 0;
@@ -68,7 +69,8 @@ export function nameField(s: StoredSong, changed: () => void = () => {}): { el: 
 // ---- how hard a song is
 const levels = loadLevels();
 /** Clara's estimate, worked out once per song. */
-export function estimate(id: string, song: Song): number { if (levels[id] === undefined) { levels[id] = Math.round(songLevel(song) * 10) / 10; saveLevels(levels); } return levels[id]; }
+export function estimate(id: string, song: Song): number { if (levels[id] === undefined) { const v = versionOf(id) ? allEasier()[id]?.speed ?? 1 : 1; setLevel(id, songLevel(v === 1 ? song : { ...song, tempos: song.tempos.map(t => ({ ...t, bpm: t.bpm * v })) })); } return levels[id]; }
+export function setLevel(id: string, level: number): void { levels[id] = Math.round(level * 10) / 10; saveLevels(levels); }
 /** Its notes changed, so it has to be judged anew. */
 export function forgetLevel(id: string): void { delete levels[id]; saveLevels(levels); }
 /** What to show: the player's own word first, then the estimate if there is one yet. */
@@ -110,17 +112,20 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
       h('span.st', title), h('span.sw', who),
       h('span.sf', h('span.stars', { 'aria-label': `${best} of 3 stars` }, ...[1, 2, 3].map(i => { const s = icon('star', 15); if (i > best) s.classList.add('off'); return s; })), last ? h('span', `last ${Math.round(last.accuracy * 100)}%`) : note ? h('span', note) : null, h('span.lv', levelText(id))));
     const mine = takes.get(id), info = mine && allTakes(), hear = (s: StoredSong, how: Partial<OpenSong>) => { sound.unlock(); kept = field.value.trim(); go({ id: s.id, song: loadStored(s), ...how }); };
-    const under = mine && h('button.takes', { type: 'button', 'aria-label': `${takesText(mine.length)} of ${title}`, onclick: () => takesPanel(title, mine, id => info![id] ?? null, { listen: s => hear(s, { play: true }), coach: s => hear(s, { coach: true }), changed: () => void refresh() }) }, icon('takes', 17), takesText(mine.length), icon('next', 16));
+    const easy = versions.get(id), strip = [easy && h('button.takes', { type: 'button', 'aria-label': `Easier versions of ${title}`, onclick: () => { void versionsPanel(id, null, (v, song) => { sound.unlock(); kept = field.value.trim(); go({ id: v, song }); }, () => void refresh()); } }, icon('steps', 17), easy.length === 1 ? '1 easier version' : `${easy.length} easier versions`, icon('next', 16)), mine && h('button.takes', { type: 'button', 'aria-label': `${takesText(mine.length)} of ${title}`, onclick: () => takesPanel(title, mine, id => info![id] ?? null, { listen: s => hear(s, { play: true }), coach: s => hear(s, { coach: true }), changed: () => void refresh() }) }, icon('takes', 17), takesText(mine.length), icon('next', 16))].filter(Boolean) as HTMLElement[], under = strip.length ? h('div.under', ...strip) : null;
     return more || under ? h('div.songwrap', { class: under ? 'has' : '' }, c, more ? h('button.ib.more', { 'aria-label': `Rename or remove ${title}`, onclick: more }, icon('more')) : null, under) : c;
   };
 
   const builtInLevel = (b: BuiltIn) => levelOf(b.id)?.level ?? b.level;
   let stored: StoredSong[] = [], shown = PAGE;
   /** Takes and recordings whose piece is known. In the list they stand on its card. */
-  let takes = new Map<string, StoredSong[]>(), home: Record<string, string> = {}, takeIndex = new SongIndex<StoredSong>([], s => s);
+  let takes = new Map<string, StoredSong[]>(), versions = new Map<string, StoredSong[]>(), home: Record<string, string> = {}, takeIndex = new SongIndex<StoredSong>([], s => s);
   let myIndex = new SongIndex<StoredSong>([], s => s), startIndex = new SongIndex<BuiltIn>([], b => b);
   async function refresh() {
-    const have = await listSongs(); home = homes(); const all = sortTakes(have, BUILT_INS.map(b => b.id), home); stored = all.songs; takes = all.takes;
+    const have = await listSongs(); home = homes(); const all = sortTakes(have, BUILT_INS.map(b => b.id), home); takes = all.takes;
+    // An easier version stands on its song's card, and so do the takes of it.
+    const sorted = sortVersions(all.songs, BUILT_INS.map(b => b.id)); stored = sorted.songs; versions = sorted.versions;
+    for (const [of, list] of versions) for (const v of list) { const t = takes.get(v.id); if (t) { takes.set(of, [...(takes.get(of) ?? []), ...t].sort((a, b) => b.added - a.added)); takes.delete(v.id); } }
     takeIndex = new SongIndex([...takes.values()].flat(), s => ({ title: s.title, composer: s.composer, also: 'recording take', level: null }));
     myIndex = new SongIndex(stored, s => ({ title: s.title, composer: s.composer, also: isRecording(s) ? 'recording' : '' }), s => levelOf(s.id)?.level ?? null);
     startIndex = new SongIndex([...BUILT_INS].sort((a, b) => builtInLevel(a) - builtInLevel(b)), b => b, b => levelOf(b.id)?.level ?? null);
@@ -128,7 +133,7 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
   }
   const myCard = (s: StoredSong) => card(s.id, s.title, s.composer || time(s.seconds), s.composer ? time(s.seconds) : '', () => go({ id: s.id, song: loadStored(s) }), () => {
     const name = nameField(s, () => void refresh());
-    const close = sheetPanel(s.title, [h('p', 'Name'), name.el, levelChoice(s.id, () => loadStored(s), () => void refresh()), takes.has(s.id) ? h('p.note', takes.get(s.id)!.length === 1 ? 'If you remove it, your take of it stays in your songs.' : `If you remove it, your ${takesText(takes.get(s.id)!.length)} of it stay in your songs.`) : h('i'), h('button.wide.danger', { onclick: async () => { name.drop(); await dropSong(s.id); scan?.forget(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)], () => name.save());
+    const close = sheetPanel(s.title, [h('p', 'Name'), name.el, levelChoice(s.id, () => loadStored(s), () => void refresh()), versions.has(s.id) ? h('p.note', 'If you remove it, its easier versions go too.') : h('i'), takes.has(s.id) ? h('p.note', takes.get(s.id)!.length === 1 ? 'If you remove it, your take of it stays in your songs.' : `If you remove it, your ${takesText(takes.get(s.id)!.length)} of it stay in your songs.`) : h('i'), h('button.wide.danger', { onclick: async () => { name.drop(); await dropVersions(s.id); await dropSong(s.id); scan?.forget(s.id); close(); void refresh(); } }, icon('trash'), `Remove from this ${DEVICE}`)], () => name.save());
   });
   let found: StoredSong[] = [];
   function draw() {
@@ -136,7 +141,7 @@ export function libraryView(go: Go, scan: ScanPart | null = null, open?: { view(
     // Near spellings only when neither list has the words as typed.
     if (a.close && b.items.length && !b.close) a = { items: [], close: false }; if (b.close && a.items.length && !a.close) b = { items: [], close: false };
     // A take shows by itself only when it was looked for: its own name fits, and its piece's does not.
-    if (q) { const t = takeIndex.find(q), seen = new Set([...a.items, ...b.items].map(s => s.id)); if (!t.close || (!a.items.length && !b.items.length)) { const own = t.items.filter(s => !seen.has(home[s.id])); if (own.length) { if (a.close) a = { items: [], close: false }; if (b.close) b = { items: [], close: false }; a = { items: [...a.items, ...own], close: t.close }; } } }
+    if (q) { const t = takeIndex.find(q), seen = new Set([...a.items, ...b.items].map(s => s.id)); if (!t.close || (!a.items.length && !b.items.length)) { const own = t.items.filter(s => !seen.has(versionOf(home[s.id])?.of ?? home[s.id])); if (own.length) { if (a.close) a = { items: [], close: false }; if (b.close) b = { items: [], close: false }; a = { items: [...a.items, ...own], close: t.close }; } } }
     found = a.items;
     const none = !a.items.length && !b.items.length, close = a.close || b.close, n = a.items.length + b.items.length;
     mineHead.replaceChildren('Your songs', ...(q ? [h('small', String(a.items.length))] : [])); listHead.replaceChildren('Songs to start with', ...(q ? [h('small', String(b.items.length))] : []));
